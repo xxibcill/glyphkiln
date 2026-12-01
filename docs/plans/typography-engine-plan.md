@@ -167,10 +167,6 @@ diagnostics (`LINGUISTIC_WORD_BROKEN`, `ORPHAN_LINE`, `TEXT_OVERFLOW`); a
 deterministic fit-to-box that the desktop tools do not offer; no synthesized
 styles; no host fonts or host ICU.
 
-**Housekeeping found:** `TYPOGRAPHY_ALGORITHM_VERSION` is `2.0.1` in
-[`policy.ts`](../../packages/glyphkiln-core/src/typography/policy.ts) while
-[`typography-wrapping.md`](../typography-wrapping.md) still says `2.0.0`.
-
 ## 4. Engine technology
 
 | Layer                    | Recommendation                                                                                                                                                                                                                       | Rejected or deferred                                                                                      | Determinism risk and control                                                                                                                                                                           |
@@ -584,7 +580,14 @@ repoints an existing exact version to new pixels (AGENTS.md).
    question is the unpacked package, which also holds an unused
    `harfbuzz-subset.wasm` (ADR 0019, Cost).
 3. **Thai gold corpus.** Which source and licence for G-TH: an existing licensed
-   corpus, or annotating the workspace's own Thai campaign copy?
+   corpus, or annotating the workspace's own Thai campaign copy? **Answered 5 November
+   2026:** annotate the owner's own copy and publish it under the repository's
+   Apache-2.0 licence
+   ([licence research](../research/thai-gold-corpus-2026-11/README.md)). A
+   318-line draft, with 2,229 acceptable break points (1,939 marked and 290 at
+   spaces; whether spaces count towards the 2,000 floor is still open), is in
+   [`tests/typography/gold/`](../../packages/glyphkiln-core/tests/typography/gold/README.md),
+   awaiting the native reader's correction.
 4. **InDesign reference set.** Can a designer with InDesign set the 24 fixtures
    (part of the D2 budget)?
 5. **Hyphenation languages** beyond en-US.
