@@ -175,6 +175,13 @@ describe("approved ad ZIP", () => {
     expect(view.getUint32(directoryOffset, true)).toBe(0x02014b50);
     expect(zipCampaignHandoff(input)).toEqual(zip);
   });
+  it("keeps same-named files from separate handoffs in one ZIP", () => {
+    const zip = zipCampaignHandoff(archive("ad.png"), archive("ad.png"));
+    const entries = new TextDecoder().decode(zip);
+    expect(entries).toContain("direction-1/ad.png");
+    expect(entries).toContain("direction-2/ad.png");
+    expect(new DataView(zip.buffer).getUint16(zip.length - 12, true)).toBe(2);
+  });
   it("refuses unapproved files and unsafe paths", () => {
     expect(() => zipCampaignHandoff(archive("ad.png", "unapproved"))).toThrow(
       "approved",

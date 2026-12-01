@@ -14,21 +14,28 @@ const HandoffFilesSchema = z.object({
 });
 
 /** A stored ZIP preserves the parser-verified artifact bytes without re-encoding. */
-export function zipCampaignHandoff(verifiedArchive: Uint8Array): Uint8Array {
-  const archive = parseHandoffFiles(verifiedArchive);
-  if (archive.files.some((file) => file.approvalStatus !== "approved"))
+export function zipCampaignHandoff(...verifiedArchives: Uint8Array[]): Uint8Array {
+  const files = verifiedArchives.flatMap((bytes, index) =>
+    parseHandoffFiles(bytes).files.map((file) => ({
+      ...file,
+      prefix: verifiedArchives.length > 1 ? `direction-${(index + 1).toString()}/` : "",
+    })),
+  );
+  if (files.length === 0 || files.length > 4096)
+    throw new Error("The approved handoff has an invalid number of files.");
+  if (files.some((file) => file.approvalStatus !== "approved"))
     throw new Error("Only approved artifacts can be packaged.");
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  for (const file of archive.files) {
+  for (const file of files) {
     if (
       !/^[a-zA-Z0-9._/-]+$/.test(file.path) ||
       file.path.startsWith("/") ||
       file.path.split("/").some((part) => part === ".." || part === "")
     )
       throw new Error("Invalid archive path.");
-    const name = new TextEncoder().encode(file.path);
+    const name = new TextEncoder().encode(`${file.prefix}${file.path}`);
     const data = Uint8Array.from(atob(file.base64), (value) => value.charCodeAt(0));
     const crc = crc32(data);
     const header = new Uint8Array(30 + name.length);

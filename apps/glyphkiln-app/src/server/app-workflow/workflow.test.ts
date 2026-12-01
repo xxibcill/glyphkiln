@@ -493,7 +493,7 @@ describe("AppWorkflow", () => {
     expectFailure(
       await workflow.read({ evidence, query: { ...query, approvedOnly: true } }),
       422,
-      "INVALID_CAMPAIGN_CANVAS",
+      "CAMPAIGN_NO_APPROVED_PROOFS",
     );
     const handoff = expectProjection(
       await workflow.read({ evidence, query }),

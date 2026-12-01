@@ -2539,6 +2539,7 @@ class AppWorkflowImplementation implements AppWorkflow {
     if (direction === undefined) throw resourceNotFound();
     const baselineCanvas = direction.canvases.at(0);
     if (baselineCanvas === undefined) {
+      if (query.approvedOnly === true) throw noApprovedCampaignProofs();
       throw invalidCampaignCanvas(
         "Attach at least one exact saved revision before building a campaign handoff.",
       );
@@ -2660,7 +2661,7 @@ class AppWorkflowImplementation implements AppWorkflow {
       );
     }
     if (query.approvedOnly === true && approvedCanvasCount === 0)
-      throw invalidCampaignCanvas("No approved proofs are available for download.");
+      throw noApprovedCampaignProofs();
     addCampaignHandoffSequenceFiles(archive, {
       campaignPrefix,
       directionKey: direction.directionKey,
@@ -4086,6 +4087,15 @@ function invalidCampaignCanvas(
     "INVALID_CAMPAIGN_CANVAS",
     "Campaign canvas needs attention",
     detail,
+  );
+}
+
+function noApprovedCampaignProofs(): WorkflowFault {
+  return fault(
+    422,
+    "CAMPAIGN_NO_APPROVED_PROOFS",
+    "No approved proofs",
+    "No approved proofs are available for download.",
   );
 }
 

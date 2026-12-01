@@ -195,6 +195,102 @@ describe("static ad campaign UI", () => {
     });
     expect(container.querySelector("form")).toBeNull();
   });
+  it("downloads one ZIP across approved directions and reports genuine handoff failures", async () => {
+    const first = board.directions[0];
+    const directions = [
+      { ...first, id: "direction-empty", directionKey: "empty", canvases: [] },
+      first,
+      { ...first, id: "direction-2", directionKey: "next", canvases: [] },
+    ];
+    const noApprovals = {
+      ok: false as const,
+      status: 422,
+      error: {
+        code: "CAMPAIGN_NO_APPROVED_PROOFS",
+        title: "No approved proofs",
+        detail: "No approved proofs are available for download.",
+      },
+    };
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        files: [{ path: "ad.png", approvalStatus: "approved", base64: "MTIz" }],
+      }),
+    );
+    const campaignHandoff = vi.fn<AppAlphaApi["campaignHandoff"]>(({ directionId }) => {
+      if (directionId === "direction-empty") return Promise.resolve(noApprovals);
+      return Promise.resolve({
+        ok: true,
+        value: {
+          kind: "campaign-handoff",
+          campaignId: campaign.id,
+          directionId,
+          filename: `${directionId}.gk-handoff.json`,
+          mediaType: "application/vnd.glyphkiln.campaign-handoff+json",
+          byteSize: bytes.byteLength,
+          sha256: "a".repeat(64),
+          fileCount: 1,
+          approvedCanvasCount: 1,
+          unapprovedCanvasCount: 0,
+          bytes,
+        },
+      });
+    });
+    const api = {
+      ...createAppAlphaApi(),
+      campaignBoard: () =>
+        Promise.resolve({ ok: true as const, value: { ...board, directions } }),
+      campaignHandoff,
+    };
+    const createObjectURL = vi.fn(() => "blob:approved");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = createObjectURL;
+        static revokeObjectURL = revokeObjectURL;
+      },
+    );
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          <StaticAdReviewBoard
+            api={api}
+            workspaceId="workspace-1"
+            campaignId={campaign.id}
+            canEdit
+            canApprove
+            onOpenDesign={() => Promise.resolve()}
+          />,
+        );
+      });
+      await click("Download all approved ads");
+      expect(campaignHandoff.mock.calls.map(([input]) => input.directionId)).toEqual([
+        "direction-empty",
+        "direction-1",
+        "direction-2",
+      ]);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(anchorClick).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain("Downloaded approved artifacts");
+
+      campaignHandoff.mockResolvedValueOnce(noApprovals).mockResolvedValueOnce(missing);
+      await click("Download all approved ads");
+      expect(anchorClick).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain("Missing");
+
+      campaignHandoff.mockResolvedValue(noApprovals);
+      await click("Download all approved ads");
+      expect(anchorClick).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain(noApprovals.error.detail);
+    } finally {
+      anchorClick.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
   it("requires a viewed proof and completed job before batch approval, and requests approved-only downloads", async () => {
     const proof = proofFixture();
     const onOpenDesign = vi.fn(() => Promise.resolve());
