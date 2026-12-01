@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import GraphemeSplitter from "grapheme-splitter";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { FontRegistry } from "../src/fonts/index.js";
 import { loadHarfBuzzShaper, type HarfBuzzShaper } from "../src/fonts/harfbuzz.js";
@@ -13,7 +14,11 @@ import {
 } from "../src/typography/font-model.js";
 import { createTypesetter, loadTypographyEngine } from "../src/typography/engine.js";
 import { itemizeScripts, scriptOf } from "../src/typography/script-runs.js";
-import type { M1Typesetter } from "../src/typography/typesetter.js";
+import {
+  SHAPER_FACE_CACHE_LIMITS,
+  shaperFaceCacheSizes,
+  type M1Typesetter,
+} from "../src/typography/typesetter.js";
 
 type Corpus = {
   face: { family: string; weight: number };
@@ -45,6 +50,22 @@ function typesetter(
     shortSidePx: 1080,
     layerId,
   });
+}
+
+const graphemes = new GraphemeSplitter();
+
+/**
+ * Independent oracle for `cluster-tracking@1.0.0` units: grapheme clusters
+ * (grapheme-splitter 1.0.4), plus one more unit for each sara am that does
+ * not open its grapheme, since the gap falls before its sara aa.
+ */
+function characterUnits(text: string): number {
+  return graphemes
+    .splitGraphemes(text)
+    .reduce(
+      (units, grapheme) => units + 1 + (grapheme.slice(1).includes("\u0E33") ? 1 : 0),
+      0,
+    );
 }
 
 function setLine(
@@ -159,6 +180,72 @@ describe("T01 script-run shaping on C-MIX", () => {
   });
 });
 
+describe("script-matching@1.0.0 auto scale", () => {
+  it("measures both faces at the requested size, before the scale applies", () => {
+    const fontSize = 56;
+    const engine = typesetter({
+      family: "Noto Serif Thai",
+      scriptFaces: { latn: { family: "Source Serif 4", scale: "auto" } },
+    });
+    setLine(engine, "ไทย Serif", fontSize);
+    const latin = engine.usedFaces().find((face) => face.family === "Source Serif 4")!;
+    const inkHeight = (family: string, reference: string): number => {
+      const base = shaper.loadFace(registry.get(family, 400, "normal").bytes);
+      const { coordinates } = resolveCoordinates({
+        model: {},
+        weight: 400,
+        axes: shaper.variationAxes(base),
+        namedInstances: [],
+        fontSizePx: fontSize,
+        shortSidePx: 1080,
+        layerId: "test",
+        family,
+        primary: family === "Noto Serif Thai",
+      });
+      const face = shaper.instantiate(base, coordinates);
+      const ink = shaper.glyphInk(
+        face,
+        shaper.nominalGlyph(face, reference.codePointAt(0)!)!,
+      )!;
+      return (ink.yMax - Math.max(0, ink.yMin)) / shaper.metrics(face).unitsPerEm;
+    };
+    const expected =
+      Math.round(
+        (inkHeight("Noto Serif Thai", "น") / inkHeight("Source Serif 4", "x")) * 1000,
+      ) / 1000;
+    expect(latin.scale).toBe(expected);
+    // Drawn at fontSize × scale, so its optical size is the scaled size's.
+    expect(latin.coordinates["opsz"]).toBe(
+      automaticOpticalSize(fontSize * latin.scale, 1080),
+    );
+  });
+});
+
+describe("process-wide shaper faces", () => {
+  it("loads each font into wasm once across typesetters and stays bounded", () => {
+    const loadFace = vi.spyOn(shaper, "loadFace");
+    try {
+      const first = setLine(typesetter({ family: "Trirong" }, "a"), "ไทย", 64);
+      const second = setLine(typesetter({ family: "Trirong" }, "b"), "ไทย", 64);
+      expect(second.glyphs).toEqual(first.glyphs);
+      expect(loadFace).toHaveBeenCalledTimes(1);
+    } finally {
+      loadFace.mockRestore();
+    }
+    // Each explicit weight is its own instance; more than the bound fit.
+    for (let index = 0; index < SHAPER_FACE_CACHE_LIMITS.instances + 20; index += 1) {
+      setLine(
+        typesetter({ family: "Source Serif 4", axes: { wght: 300 + index } }),
+        "Serif",
+        64,
+      );
+    }
+    const sizes = shaperFaceCacheSizes();
+    expect(sizes.faces).toBeLessThanOrEqual(SHAPER_FACE_CACHE_LIMITS.faces);
+    expect(sizes.instances).toBe(SHAPER_FACE_CACHE_LIMITS.instances);
+  });
+});
+
 describe("T08 cluster tracking on C-TH", () => {
   const th = corpus("c-th");
 
@@ -188,7 +275,9 @@ describe("T08 cluster tracking on C-TH", () => {
           entry.id,
         ).toEqual(plain.glyphs.map((glyph) => glyph.id));
         // Offsets between consecutive glyphs change only at unit starts, by
-        // exactly the tracking; within a unit (base + marks) they are equal.
+        // exactly the tracking. A zero-advance glyph (a mark) never starts a
+        // unit, so it keeps its offset to its base. The gap count must equal
+        // the unit count from the text itself, independent of the setter.
         let gaps = 0;
         for (let index = 1; index < plain.glyphs.length; index += 1) {
           const before = plain.glyphs[index]!.x - plain.glyphs[index - 1]!.x;
@@ -198,10 +287,15 @@ describe("T08 cluster tracking on C-TH", () => {
             [0, Math.round(tracking * 1000) / 1000],
             `${entry.id} glyph ${index}`,
           ).toContain(delta);
+          if (plain.glyphs[index]!.advance === 0) {
+            expect(delta, `${entry.id} mark ${index} moved off its base`).toBe(0);
+          }
           if (delta !== 0) gaps += 1;
           expect(tracked.glyphs[index]!.y).toBe(plain.glyphs[index]!.y);
         }
-        expect(tracked.width).toBeCloseTo(plain.width + gaps * tracking, 6);
+        const expectedGaps = characterUnits(entry.text) - 1;
+        expect(gaps, `${entry.id} gaps at ${trackingEm} em`).toBe(expectedGaps);
+        expect(tracked.width).toBeCloseTo(plain.width + expectedGaps * tracking, 6);
         // No trailing tracking: the last glyph's advance carries no gap.
         const last = tracked.glyphs.at(-1)!;
         expect(last.advance).toBeCloseTo(plain.glyphs.at(-1)!.advance, 6);

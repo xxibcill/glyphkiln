@@ -36,7 +36,7 @@ fails.
 | Kind                  | Lines                                            | Why M1 differs                                                                                                                                                                                                                                                                                                                            | Proof in the test                                                                                                                        |
 | --------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `script-itemization`  | C-MIX: 32 glyph-ID lines, 26 position-only lines | The §3.1 one-script-per-line defect. On a Latin-first line, legacy shapes the Thai under `latn`, which loses the contextual tone-mark forms (`.small`, `.narrow`, `uni0E0D.less`) and Thai pair kerning (ใ+ช −12, เ+ศ −10 units). On a Thai-first line, the Latin is shaped under `thai`, which loses Latin kerning (r+e −20 in "Store"). | fontkit itself, given M1's `script-runs@1.0.0` runs, reproduces the M1 line exactly. The fix is the itemizer, not the shaper (ADR 0019). |
-| `thai-mark-shaping`   | C-TH: 4                                          | fontkit has no Thai shaper. HarfBuzz decomposes sara am and moves the nikhahit before the tone mark, which then takes its `.small` form (`น้ำ` → `uni0E4D uni0E49.small uni0E32`). Over a tall consonant with a below vowel between (`ปู่`, `ปุ่`), it keeps the tone mark's `.narrow` form.                                              | Thai-only line; same characters and non-mark glyphs in the same order; only Thai marks differ.                                           |
+| `thai-mark-shaping`   | C-TH: 4                                          | fontkit has no Thai shaper. HarfBuzz decomposes sara am and moves the nikhahit before the tone mark, which then takes its `.small` form (`น้ำ` → `uni0E4D uni0E49.small uni0E32`). Over a tall consonant with a below vowel between (`ปู่`, `ปุ่`), it keeps the tone mark's `.narrow` form.                                                   | Thai-only line; same characters and non-mark glyphs in the same order; only Thai marks differ.                                           |
 | `inter-endash-case`   | C-LAT: 1 (`5°C – 25°C`)                          | Inter's own `calt` rule raises the dash between figures or capitals. fontkit applies it to `5–2` but drops it when the context spans a space (`5 – 2`).                                                                                                                                                                                   | Only `endash`→`endash.case` differs; HarfBuzz with `calt` off gives the legacy glyph; `5–2`, `5 – 2` and `a – a` probes.                 |
 | `dflt-duplicate-kern` | C-LAT: 1 (`0123456789`)                          | Inter's `DFLT` kern feature lists every lookup twice. Figures alone resolve to `DFLT`, so fontkit kerns 7→8 twice (−58). HarfBuzz applies each lookup once (−29).                                                                                                                                                                         | Same glyphs; only seven→eight differs, by +29; fontkit under `latn` reproduces M1.                                                       |
 
@@ -45,8 +45,10 @@ correct fontkit output.
 
 ## Known fontkit defects
 
-Each is asserted on both production paths: fixed on M1, still present on
-legacy, where it is kept for byte identity.
+Each is asserted as fixed on M1 and still present on legacy, where it is
+kept for byte identity. The shaping defects go through both production paths
+(`FontRegistry` and the M1 typesetter). Instancing is checked on the two
+shapers directly, against the reference outlines.
 
 - **§3.1 one script per line.** `AI ที่ป้ญู` gets `uni0E48.small`,
   `uni0E49.narrow` and `uni0E0D.less` on M1 only. The Thai-only control line
@@ -58,7 +60,8 @@ legacy, where it is kept for byte identity.
   adds gaps only between character units.
 - **ADR 0019 sara am and tone-mark forms**, **`seven`→`eight`** and **instanced
   outlines.** Against the fontTools 4.60.1 reference, fontkit is off by more
-  than 0.2/1000 em on Inter, and HarfBuzz by at most 0.01.
+  than 0.2/1000 em on Inter and on Noto Sans Thai, and HarfBuzz by at most
+  0.01. Every outline must have the reference's point count.
 
 The other §3.1 defects are not shaper defects, and M1 does not claim them: NBSP
 breaks, BudouX boundaries inside syllables, and Thai line edges. They belong
@@ -78,7 +81,7 @@ Noto Sans Thai stack. It fails unless both processes match the pinned digest.
 | ----------- | ------- | ------------------------------------------------------------------ | ------------------------ |
 | Linux x64   | 22.23.4 | `8aef70cfe3a1d671c04a6dd5854b8ba1adff471c687641407d446dc298e72007` | byte-identical           |
 | Linux x64   | 24.22.1 | `8aef70cfe3a1d671c04a6dd5854b8ba1adff471c687641407d446dc298e72007` | byte-identical           |
-| macOS arm64 | 24.16.0 | not run with this script; the baselines matched in M1              | byte-identical (M1)      |
+| macOS arm64 | 24.16.0 | `8aef70cfe3a1d671c04a6dd5854b8ba1adff471c687641407d446dc298e72007` | byte-identical           |
 | macOS arm64 | 22.23.1 | `8aef70cfe3a1d671c04a6dd5854b8ba1adff471c687641407d446dc298e72007` | byte-identical           |
 
 The macOS + Node 22 row was run on the owner's Mac on 5 November 2026: macOS
@@ -96,6 +99,12 @@ npm ci && npm run typography-m1-digest
 ```bash
 cd packages/glyphkiln-core && npx vitest run tests/visual-m1.test.ts
 ```
+
+The macOS + Node 24 row was added in review on 21 November 2026: macOS
+arm64, Node 24.16.0, npm 10.9.8, from a clean `npm ci` of `1631052`. The
+digest matched in two fresh processes, and both visual suites (all 79 cases,
+including the 27 M1 baselines) passed. The digest also matched there under
+Node 22.23.1.
 
 ## Budgets
 

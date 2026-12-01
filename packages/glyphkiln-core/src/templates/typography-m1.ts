@@ -29,6 +29,7 @@ function onM1(
     ...base,
     version,
     typography: "m1",
+    minimumSchemaVersion: "1.8.0",
     capabilities: { ...base.capabilities, fontModel },
     constraints: {
       ...base.constraints,

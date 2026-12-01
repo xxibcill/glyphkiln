@@ -161,10 +161,10 @@ const keepTogetherPhrase = z
   .min(1)
   .max(200)
   .refine((phrase) => phrase.trim() === phrase, {
-    message: "Keep-together phrases must not have surrounding whitespace.",
+    error: "Keep-together phrases must not have surrounding whitespace.",
   })
   .refine((phrase) => !/[\r\n]/.test(phrase), {
-    message: "Keep-together phrases cannot cross an explicit line break.",
+    error: "Keep-together phrases cannot cross an explicit line break.",
   });
 
 const TextFitSchema = z
@@ -180,7 +180,7 @@ const TextFitSchema = z
       .array(keepTogetherPhrase)
       .max(20)
       .refine((phrases) => new Set(phrases).size === phrases.length, {
-        message: "Keep-together phrases must be unique.",
+        error: "Keep-together phrases must be unique.",
       })
       .optional(),
   })
@@ -521,6 +521,18 @@ export const SCENE_DOCUMENT_RUNTIME_REFINEMENTS = [
     path: "$.title|description|elements[*].text|semantic|font.family",
     description:
       "Every string serialized into SVG must contain only XML 1.0 characters.",
+  },
+  {
+    code: "SCENE_FIELD_REQUIRES_VERSION",
+    path: "$..font",
+    description:
+      "Text font fields axes, namedInstance, opticalSizing, opsz, fallback and scriptFaces need SceneDocument 1.1.0.",
+  },
+  {
+    code: "FONT_AXES_LIMIT",
+    path: "$..font.axes",
+    description:
+      "Scene text may set at most eight variation axes (SceneDocument 1.1.0).",
   },
 ] as const;
 

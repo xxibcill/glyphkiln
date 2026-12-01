@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
-import { segmentThaiText } from "../../dist/typography/index.js";
+import { segmentParagraph } from "../../dist/typography/segmentation.js";
 
 const PACKAGE_ROOT = new URL("../../", import.meta.url);
 const ORACLE_DIRECTORY = "vendor/unicode/17.0.0/oracles/";
@@ -70,26 +70,34 @@ export function parseLineBreakTest(source = readLineBreakTest()) {
 }
 
 /**
- * Break opportunities of the current engine, in code-point positions. Today a
- * line may start at the first non-space after a run of `\s` (which wrongly
- * includes NBSP), and inside a Thai token at each BudouX-th 0.7.0 boundary.
- * This mirrors `segmentation.ts` without its whitespace normalisation, which
- * only changes the spaces themselves.
+ * Break opportunities of the current engine, in code-point positions of
+ * `text`: every unit boundary of `segmentParagraph` (the units the wrapper
+ * places lines on). Today that is the first non-space after a run of `\s`
+ * (which wrongly includes NBSP) and each BudouX-th 0.7.0 boundary inside a
+ * Thai token. `segmentParagraph` trims and collapses whitespace first; units
+ * start at non-space characters, which normalisation keeps in order, so each
+ * unit start maps back to the same non-space character of `text`.
  */
 export function engineBreakOpportunities(text) {
-  const opportunities = new Set();
-  for (const match of text.matchAll(/\S+/gu)) {
-    if (match.index > 0) opportunities.add(match.index);
-    if (!/[฀-๿]/u.test(match[0])) continue;
-    let offset = match.index;
-    for (const [index, segment] of segmentThaiText(match[0]).entries()) {
-      if (index > 0) opportunities.add(offset);
-      offset += segment.length;
-    }
-  }
+  const { text: normalized, units } = segmentParagraph(text, []);
+  const sourceOffsets = nonSpaceOffsets(text);
+  const rankInNormalized = new Map(
+    nonSpaceOffsets(normalized).map((offset, rank) => [offset, rank]),
+  );
+  const opportunities = new Set(
+    units.slice(1).map((unit) => sourceOffsets[rankInNormalized.get(unit.start)]),
+  );
   return [...opportunities]
     .map((offset) => [...text.slice(0, offset)].length)
     .sort((left, right) => left - right);
+}
+
+function nonSpaceOffsets(text) {
+  const offsets = [];
+  for (let offset = 0; offset < text.length; offset += 1) {
+    if (!/\s/u.test(text[offset])) offsets.push(offset);
+  }
+  return offsets;
 }
 
 /** Conformance of the current engine with LineBreakTest.txt (T09 baseline). */
@@ -254,8 +262,10 @@ export async function createHarfBuzzShaper() {
       buffer.addText(request.text);
       buffer.setClusterLevel(hb.ClusterLevel.CHARACTERS);
       buffer.guessSegmentProperties();
-      if (request.script !== undefined) buffer.setScript(request.script);
-      if (request.language !== undefined) buffer.setLanguage(request.language);
+      const script = harfBuzzScript(request.script);
+      if (script !== undefined) buffer.setScript(script);
+      const language = harfBuzzLanguage(request.language);
+      if (language !== undefined) buffer.setLanguage(language);
       buffer.setDirection(hb.Direction.LTR);
       const features = Object.entries(request.features ?? {}).map(
         ([tag, on]) => new hb.Feature(tag, on ? 1 : 0),
@@ -318,6 +328,39 @@ export async function createHarfBuzzShaper() {
       ];
     },
   };
+}
+
+// `ShapeRequest` carries OpenType tags (src/fonts/shaper.ts); HarfBuzz takes an
+// ISO 15924 script and a BCP 47 language and derives the OpenType tags itself.
+// Only the tags the corpora use are mapped; anything else fails closed rather
+// than reaching HarfBuzz as a look-alike string.
+const ISO_15924_BY_OPENTYPE_SCRIPT = new Map([
+  ["latn", "Latn"],
+  ["thai", "Thai"],
+  // DFLT is the default script system: shape as Common (Zyyy).
+  ["DFLT", "Zyyy"],
+]);
+const BCP_47_BY_OPENTYPE_LANGUAGE = new Map([
+  ["ENG", "en"],
+  ["THA", "th"],
+]);
+
+export function harfBuzzScript(openTypeScript) {
+  if (openTypeScript === undefined) return undefined;
+  const script = ISO_15924_BY_OPENTYPE_SCRIPT.get(openTypeScript);
+  if (script === undefined) {
+    throw new Error(`No ISO 15924 script for OpenType script "${openTypeScript}".`);
+  }
+  return script;
+}
+
+export function harfBuzzLanguage(openTypeLanguage) {
+  if (openTypeLanguage === undefined) return undefined;
+  const language = BCP_47_BY_OPENTYPE_LANGUAGE.get(openTypeLanguage.trim());
+  if (language === undefined) {
+    throw new Error(`No BCP 47 language for OpenType language "${openTypeLanguage}".`);
+  }
+  return language;
 }
 
 function svgToOutline(segment) {
@@ -450,6 +493,13 @@ function boundsDelta(a, b) {
 
 export const INSTANCER_REFERENCE_SHA256 =
   "04b85cab4ad221385dcb5bcac65e1aa8f32c003b15f9aef132c5c3127953ea12";
+/**
+ * SHA-256 of the uncompressed JSON. gzip bytes depend on the zlib build that
+ * wrote them (zlib or zlib-ng), so a regenerated file can carry the same JSON
+ * under a different compressed hash; this one pins the content itself.
+ */
+export const INSTANCER_REFERENCE_JSON_SHA256 =
+  "cee9f82332f5ce7bd3cbb746c6a50308fd7f89bc44591d0b06675197bf653123";
 
 export function readInstancerReference() {
   const compressed = readFileSync(
@@ -458,7 +508,11 @@ export function readInstancerReference() {
   if (sha256(compressed) !== INSTANCER_REFERENCE_SHA256) {
     throw new Error("instancer-reference.json.gz does not match its pinned hash.");
   }
-  return JSON.parse(gunzipSync(compressed).toString("utf8"));
+  const json = gunzipSync(compressed);
+  if (sha256(json) !== INSTANCER_REFERENCE_JSON_SHA256) {
+    throw new Error("instancer-reference.json does not match its pinned hash.");
+  }
+  return JSON.parse(json.toString("utf8"));
 }
 
 /**

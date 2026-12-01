@@ -108,13 +108,13 @@ Largest glyph x shift between a paint-only styled layout and the unstyled one
 | edge-em-dash        | `Fast` / `—re` / `ally` / `fast`                  | no                     |
 | edge-slash          | `eithe` / `r/or` / `and/` / `or`                  | no                     |
 | edge-url            | `Visit` / `exampl` / `e.com/` / `offer` / `today` | no                     |
-| edge-thai-499-baht  | `ราคาพิเศษ` / `499 บาท`                           | no                     |
-| edge-thai-mai-yamok | `เด็กๆ` / `ชอบ` / `เล่น`                          | no                     |
-| edge-thai-paiyannoi | `กรุงเทพฯ` / `มหาน` / `คร`                        | no                     |
-| edge-thai-percent   | `ลดสูง` / `สุด 25%` / `วันนี้`                    | no                     |
-| edge-thai-quote     | `คำว่า “` / `ดีไซน์” ใน` / `ภาษาไทย`              | no                     |
-| edge-thai-nbsp      | `ราคา` / `499` / `บาท` / `วันนี้`                 | yes                    |
-| edge-thai-zwsp      | `สวัสดี` / `‸ครับ` / `ทุกคน`                      | no                     |
+| edge-thai-499-baht  | `ราคาพิเศษ` / `499 บาท`                            | no                     |
+| edge-thai-mai-yamok | `เด็กๆ` / `ชอบ` / `เล่น`                            | no                     |
+| edge-thai-paiyannoi | `กรุงเทพฯ` / `มหาน` / `คร`                         | no                     |
+| edge-thai-percent   | `ลดสูง` / `สุด 25%` / `วันนี้`                         | no                     |
+| edge-thai-quote     | `คำว่า “` / `ดีไซน์” ใน` / `ภาษาไทย`                 | no                     |
+| edge-thai-nbsp      | `ราคา` / `499` / `บาท` / `วันนี้`                    | yes                    |
+| edge-thai-zwsp      | `สวัสดี` / `‸ครับ` / `ทุกคน`                          | no                     |
 | edge-thai-digits    | `เวลา` / `๙.๐๐–๑๘.๐๐` / `น.`                      | no                     |
 
 ## Probe regressions (C-PROBE, plan §3.1 and Static Ads T04)
@@ -132,5 +132,5 @@ Largest glyph x shift between a paint-only styled layout and the unstyled one
 ## Unicode line breaking (T09 oracle)
 
 Current break opportunities against `LineBreakTest-17.0.0.txt` (SHA-256 `e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752`):
-**12637 of 19338** cases (65.3 %) match exactly; break recall
-62.1 %, precision 75.8 %. T09 requires 100 %.
+**12307 of 19338** cases (63.6 %) match exactly; break recall
+52.1 %, precision 79.6 %. T09 requires 100 %.

@@ -110,14 +110,13 @@ Decisions for the owner:
 
 On 5 November 2026 the owner approved annotating their own copy (decision 1)
 and publishing it in this public repository under the repository's Apache-2.0
-licence (decisions 1 and 4). The draft is in
+licence (decisions 1 and 4). On 1 December 2026 the owner expressly approved
+including all 56 subtitle lines from draft, provisional and validation files.
+The draft is in
 [`packages/glyphkiln-core/tests/typography/gold/`](../../../packages/glyphkiln-core/tests/typography/gold/README.md).
 
 Still open:
 
 - decision 2, the native Thai reader and their time budget;
 - decision 3, the annotation scheme, including whether to add a syllable layer;
-- decision 5, whether to contact NECTEC about LST20;
-- whether the publication approval covers the 56 subtitle lines from files
-  named as drafts, provisional or validation copies (counted in the gold
-  README).
+- decision 5, whether to contact NECTEC about LST20.

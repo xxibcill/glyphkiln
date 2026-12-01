@@ -44,7 +44,7 @@ export type LoadedResourceBundle = {
 
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 const resourceFileSchema = z.string().min(1).refine(isPortableRelativeResourcePath, {
-  message: "Resource files must be bounded portable relative paths without traversal.",
+  error: "Resource files must be bounded portable relative paths without traversal.",
 });
 
 const bundleAssetSchema = AssetDeclarationSchema.extend({

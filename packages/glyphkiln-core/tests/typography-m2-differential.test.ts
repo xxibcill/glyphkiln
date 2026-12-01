@@ -312,6 +312,21 @@ function proveKind(kind: Kind, difference: Difference): void {
           expect(isMark(name) && isMark(difference.m1Names[index]!), label).toBe(true);
         }
       }
+      // Positions: every spacing glyph keeps its legacy position and the
+      // line keeps its width, so only the marks moved.
+      const spacing = (line: SetLine, lineNames: readonly string[]) =>
+        line.glyphs.filter((_, index) => !isMark(lineNames[index]!));
+      expect(
+        same(
+          spacing(difference.legacy, difference.legacyNames),
+          spacing(difference.m1, difference.m1Names),
+        ),
+        label,
+      ).toBe(true);
+      expect(
+        Math.abs(difference.m1.width - difference.legacy.width),
+        label,
+      ).toBeLessThanOrEqual(POSITION_TOLERANCE);
       return;
     }
     case "inter-endash-case": {
@@ -336,6 +351,21 @@ function proveKind(kind: Kind, difference: Difference): void {
           .shape(fk, { text, features: { calt: true } })
           .glyphs.map((glyph) => fontkitShaper.glyphOutline(fk, glyph.id).name);
       expect(hbNames(difference.text, false), label).toEqual(difference.legacyNames);
+      // Positions too: the M1 path with calt off reproduces the legacy line
+      // exactly, so nothing but the calt substitution differs.
+      const caltOff = setLine(
+        m1("Inter"),
+        "Inter",
+        difference.text,
+        shaper.metrics(hb).unitsPerEm,
+        0,
+        { calt: false },
+      );
+      expect(same(caltOff.glyphs, difference.legacy.glyphs), label).toBe(true);
+      // And the M1 line itself sits exactly there: `endash.case` changes the
+      // outline, not the placement.
+      expect(difference.m1.glyphs.length, label).toBe(caltOff.glyphs.length);
+      expect(samePositions(difference.m1.glyphs, caltOff.glyphs), label).toBe(true);
       expect(hbNames("5–2")).toContain("endash.case");
       expect(fkNames("5–2")).toContain("endash.case");
       expect(hbNames("5 – 2")).toContain("endash.case");
@@ -475,6 +505,9 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
       let moved = 0;
       let lines = 0;
       let overMeasured = 0;
+      // Lines whose tracked width grows by one gap per spacing glyph after
+      // the first: the gaps fall between bases only, never after a mark.
+      let betweenBases = 0;
       for (const entry of th.entries) {
         const plain = setLine(path, th.face.family, entry.text, fontSize, 0, features);
         const tracked = setLine(path, th.face.family, entry.text, fontSize, tracking);
@@ -493,6 +526,14 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
           const after = tracked.glyphs[index]!.x - tracked.glyphs[base]!.x;
           if (Math.abs(after - before) > 1e-6) moved += 1;
         }
+        const spacingGlyphs = plain.glyphs.filter(
+          (glyph, index) => glyph.advance !== 0 || index === 0,
+        ).length;
+        if (
+          Math.abs(tracked.width - plain.width - (spacingGlyphs - 1) * tracking) < 1e-6
+        ) {
+          betweenBases += 1;
+        }
         // Legacy counts a gap after every glyph but the last. On a line
         // with a mark that is more gaps than character units.
         if (!plain.glyphs.some((glyph, index) => index > 0 && glyph.advance === 0)) {
@@ -504,7 +545,7 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
           overMeasured += 1;
         }
       }
-      return { marks, moved, lines, overMeasured };
+      return { marks, moved, lines, overMeasured, betweenBases };
     };
     const legacy = tally(registry);
     const fixed = tally(engine, noLigatures);
@@ -516,6 +557,11 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
     expect(fixed.moved).toBe(0);
     expect(fixed.lines).toBe(legacy.lines);
     expect(fixed.overMeasured).toBe(0);
+    // A positive check too, so M1 ignoring tracking altogether would fail:
+    // on every line, M1 adds exactly one gap per spacing glyph after the
+    // first. Legacy does so only on lines without a mark.
+    expect(fixed.betweenBases).toBe(th.entries.length);
+    expect(legacy.betweenBases).toBe(th.entries.length - legacy.lines);
   });
 
   it("ADR 0019: sara am reordering and contextual tone marks", () => {
@@ -565,12 +611,15 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
         }
       >;
     };
-    const inter = reference.fonts["Inter-Variable.ttf"]!;
-    const bytes = registry.get("Inter", 400, "normal").bytes;
-    const worst = (use: typeof fontkitShaper | HarfBuzzShaper) => {
-      const base = use.loadFace(bytes);
+    const worst = (
+      use: typeof fontkitShaper | HarfBuzzShaper,
+      file: string,
+      family: string,
+    ) => {
+      const font = reference.fonts[file]!;
+      const base = use.loadFace(registry.get(family, 400, "normal").bytes);
       const ids = new Map<string, number>();
-      for (const name of inter.glyphNames) {
+      for (const name of font.glyphNames) {
         const character =
           name === "ampersand"
             ? "&"
@@ -579,10 +628,14 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
               : name.startsWith("uni")
                 ? String.fromCodePoint(Number.parseInt(name.slice(3), 16))
                 : name;
-        ids.set(name, use.shape(base, { text: character }).glyphs[0]!.id);
+        const shaped = use.shape(base, { text: character }).glyphs;
+        expect(shaped, `${family} ${name}`).toHaveLength(1);
+        expect(use.glyphOutline(base, shaped[0]!.id).name, family).toBe(name);
+        ids.set(name, shaped[0]!.id);
       }
       let delta = 0;
-      for (const row of inter.rows) {
+      let compared = 0;
+      for (const row of font.rows) {
         const face = use.instantiate(base, { [row.axis]: row.value });
         for (const [name, glyph] of Object.entries(row.glyphs)) {
           const actual = use
@@ -590,21 +643,30 @@ describe("M2: the known fontkit defects are fixed on M1 and kept on legacy", () 
             .commands.filter((command) => command.command !== "closePath")
             .flatMap((command) => command.args);
           const expected = glyph.float.flatMap(([, args]) => args);
-          for (
-            let index = 0;
-            index < Math.min(actual.length, expected.length);
-            index += 1
-          ) {
+          // The same point count, so an empty or truncated outline fails
+          // here rather than passing with a delta of 0.
+          const label = `${family} ${name} ${row.axis}=${row.value}`;
+          expect(expected.length, label).toBeGreaterThan(0);
+          expect(actual.length, label).toBe(expected.length);
+          for (const [index, value] of actual.entries()) {
             delta = Math.max(
               delta,
-              (Math.abs(actual[index]! - expected[index]!) * 1000) / inter.unitsPerEm,
+              (Math.abs(value - expected[index]!) * 1000) / font.unitsPerEm,
             );
           }
+          compared += 1;
         }
       }
+      expect(compared, family).toBe(font.rows.length * font.glyphNames.length);
       return delta;
     };
-    expect(worst(fontkitShaper)).toBeGreaterThan(0.2);
-    expect(worst(shaper)).toBeLessThanOrEqual(0.01);
+    // Inter, and Noto Sans Thai, the ADR's worst fontkit case.
+    for (const [file, family] of [
+      ["Inter-Variable.ttf", "Inter"],
+      ["NotoSansThai[wdth,wght].ttf", "Noto Sans Thai"],
+    ] as const) {
+      expect(worst(fontkitShaper, file, family), family).toBeGreaterThan(0.2);
+      expect(worst(shaper, file, family), family).toBeLessThanOrEqual(0.01);
+    }
   }, 60_000);
 });

@@ -87,6 +87,14 @@ let loading: Promise<HarfBuzzShaper> | undefined;
 /**
  * Load the pinned HarfBuzz build once per process. The wasm bytes are hashed
  * before harfbuzzjs reads them, and the embedded HarfBuzz version must match.
+ *
+ * This detects a wrong or corrupted install, so a render never records a
+ * shaper identity it did not run. It is not a defence against someone who
+ * can write to `node_modules`: harfbuzzjs reads the wasm file again itself
+ * (its entry point initializes the module on import and takes no bytes), so
+ * a file swapped between the two reads would pass, and the JS glue is not
+ * hashed at all. Isolated rendering (`renderGraphicIsolated`) and a
+ * read-only install are the boundary for that threat.
  */
 export async function loadHarfBuzzShaper(): Promise<HarfBuzzShaper> {
   if (loaded !== undefined) return loaded;
@@ -163,7 +171,13 @@ function createShaper(hb: HarfBuzzModule): HarfBuzzShaper {
     loadFace(bytes) {
       const blob = new hb.Blob(bytes);
       const face = new hb.Face(blob, 0);
-      if (face.upem === 0) {
+      // HarfBuzz never fails to create a face: unparseable bytes give the
+      // empty face, whose upem still reads as 1000. A face without `head`
+      // and `maxp` is not an OpenType face.
+      if (
+        !face.referenceTable("head")?.byteLength ||
+        !face.referenceTable("maxp")?.byteLength
+      ) {
         throw new GlyphkilnError(
           "Font bytes could not be parsed as an OpenType face.",
           "FONT_PARSE_FAILED",
@@ -216,10 +230,13 @@ function createShaper(hb: HarfBuzzModule): HarfBuzzShaper {
       const clusterStarts = [...new Set(infos.map((info) => info.cluster))].sort(
         (left, right) => left - right,
       );
+      // Each cluster ends where the next larger cluster starts.
+      const clusterEnds = new Map<number, number>();
+      for (const [index, cluster] of clusterStarts.entries()) {
+        clusterEnds.set(cluster, clusterStarts[index + 1] ?? request.text.length);
+      }
       const glyphs: ShapedGlyph[] = infos.map((info) => {
-        const next =
-          clusterStarts.find((cluster) => cluster > info.cluster) ??
-          request.text.length;
+        const next = clusterEnds.get(info.cluster)!;
         return {
           id: info.codepoint,
           cluster: info.cluster,
@@ -326,7 +343,7 @@ function createShaper(hb: HarfBuzzModule): HarfBuzzShaper {
  * `Z`. The close already draws that segment, so it is dropped; the geometry
  * is unchanged and paths stay shorter.
  */
-function dropClosingLines(
+export function dropClosingLines(
   segments: readonly { type: string; values: number[] }[],
 ): OutlineCommand[] {
   const commands: OutlineCommand[] = [];
