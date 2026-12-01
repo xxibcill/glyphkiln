@@ -158,10 +158,10 @@ const keepTogetherPhrase = z
   .min(1)
   .max(200)
   .refine((phrase) => phrase.trim() === phrase, {
-    message: "Keep-together phrases must not have surrounding whitespace.",
+    error: "Keep-together phrases must not have surrounding whitespace.",
   })
   .refine((phrase) => !/[\r\n]/.test(phrase), {
-    message: "Keep-together phrases cannot cross an explicit line break.",
+    error: "Keep-together phrases cannot cross an explicit line break.",
   });
 
 const TextFitSchema = z
@@ -177,7 +177,7 @@ const TextFitSchema = z
       .array(keepTogetherPhrase)
       .max(20)
       .refine((phrases) => new Set(phrases).size === phrases.length, {
-        message: "Keep-together phrases must be unique.",
+        error: "Keep-together phrases must be unique.",
       })
       .optional(),
   })

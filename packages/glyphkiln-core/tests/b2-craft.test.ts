@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { PNG } from "pngjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DESIGN_DOCUMENT_RUNTIME_REFINEMENTS,
@@ -99,6 +99,38 @@ async function blockedIssues(document: DesignDocument): Promise<QualityIssue[]> 
 function svgText(result: Awaited<ReturnType<typeof render>>): string {
   return new TextDecoder().decode(result.outputs[0]!.bytes);
 }
+
+describe("B2 quotation typography", () => {
+  it("outlines the decorative mark in the declared face used for the quote", async () => {
+    const document = await baseline("quote-card-roles");
+    layer(document, "headline")["fontWeight"] = 400;
+    document.fonts = document.fonts.filter((font) => font.weight !== 700);
+    const outline = vi.spyOn(FontRegistry.prototype, "outlineText");
+    try {
+      const result = await render(document);
+      expect(svgText(result)).toContain('id="quote-mark"');
+      const markCalls = outline.mock.calls.filter(([input]) => input.lines[0] === "“");
+      expect(markCalls.length).toBeGreaterThan(0);
+      for (const [input] of markCalls) expect(input.weight).toBe(400);
+    } finally {
+      outline.mockRestore();
+    }
+  });
+
+  it("renders a quote whose font size is pinned when fitting finds an orphan", async () => {
+    const document = await baseline("quote-card-roles");
+    const quote = layer(document, "headline");
+    quote["text"] =
+      "Good design is as little design as possible, and then a little more.";
+    quote["fontSize"] = 96;
+    delete quote.emphasis;
+    const result = await render(document);
+    expect(result.qualityIssues.map((issue) => issue.code)).toContain("ORPHAN_LINE");
+    expect(
+      result.evidence.text.find((entry) => entry.layerId === "quote")?.fontSize,
+    ).toBe(96);
+  });
+});
 
 describe("DesignDocument 1.7.0 schema", () => {
   it("accepts every B2 field and rejects each one in schema 1.6.0", async () => {

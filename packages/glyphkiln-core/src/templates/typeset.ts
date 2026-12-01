@@ -105,6 +105,20 @@ type Prepared = {
   fitted: FittedText;
 };
 
+export function resolveTypesetFace(
+  context: TemplateRenderContext,
+  layer: TextLayer,
+  options: TypesetOptions,
+): Pick<Prepared, "family" | "weight"> {
+  return {
+    family:
+      layer.fontFamily ??
+      options.family ??
+      context.document.brand.typography.headlineFamily,
+    weight: layer.fontWeight ?? options.weight,
+  };
+}
+
 function prepare(
   context: TemplateRenderContext,
   canvas: TemplateCanvas,
@@ -112,11 +126,7 @@ function prepare(
   box: Bounds,
   options: TypesetOptions,
 ): Prepared {
-  const family =
-    layer.fontFamily ??
-    options.family ??
-    context.document.brand.typography.headlineFamily;
-  const weight = layer.fontWeight ?? options.weight;
+  const { family, weight } = resolveTypesetFace(context, layer, options);
   const issues: QualityIssue[] = [];
   const layerOpenType = "openType" in layer ? layer.openType : undefined;
   const features = resolveOpenTypeFeatures(layerOpenType, options.openTypeDefaults);
@@ -469,7 +479,9 @@ export function typesetWithoutOrphan(
     const next = fitted.fontSize - 1;
     if (next < floor) return options;
     current = { ...options, preferredFontSize: next };
-    fitted = measureTypesetText(context, canvas, layer, box, current);
+    const smaller = measureTypesetText(context, canvas, layer, box, current);
+    if (smaller.fontSize >= fitted.fontSize) return options;
+    fitted = smaller;
   }
   return current;
 }

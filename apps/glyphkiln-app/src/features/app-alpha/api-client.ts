@@ -109,7 +109,7 @@ const QualityIssueSchema = z
     details: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
-const MAXIMUM_CAMPAIGN_HANDOFF_BYTES = 64 * 1024 * 1024;
+export const MAXIMUM_CAMPAIGN_HANDOFF_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_BASE64_HANDOFF_CHARACTERS =
   Math.ceil(MAXIMUM_CAMPAIGN_HANDOFF_BYTES / 3) * 4;
 const BASE64_PATTERN =

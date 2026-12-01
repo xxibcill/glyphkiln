@@ -37,10 +37,10 @@ export const QuietRegionSchema = z
   })
   .strict()
   .refine((region) => region.x + region.width <= 1, {
-    message: "Quiet region must fit horizontally inside the canvas.",
+    error: "Quiet region must fit horizontally inside the canvas.",
   })
   .refine((region) => region.y + region.height <= 1, {
-    message: "Quiet region must fit vertically inside the canvas.",
+    error: "Quiet region must fit vertically inside the canvas.",
   });
 
 const safeAreaSchema = z
@@ -187,17 +187,17 @@ const keepTogetherPhrase = z
   .min(1)
   .max(200)
   .refine((phrase) => phrase.trim() === phrase, {
-    message: "Keep-together phrases must not have leading or trailing whitespace.",
+    error: "Keep-together phrases must not have leading or trailing whitespace.",
   })
   .refine((phrase) => !/[\r\n]/.test(phrase), {
-    message: "Keep-together phrases cannot cross an explicit line break.",
+    error: "Keep-together phrases cannot cross an explicit line break.",
   });
 
 const keepTogetherPhrases = z
   .array(keepTogetherPhrase)
   .max(20)
   .refine((phrases) => new Set(phrases).size === phrases.length, {
-    message: "Keep-together phrases must be unique.",
+    error: "Keep-together phrases must be unique.",
   });
 
 function textLayerFields<T extends string>(type: T) {
@@ -251,7 +251,7 @@ const emphasisSpans = z
     (spans) =>
       new Set(spans.map((span) => normalizeEmphasisText(span.phrase))).size ===
       spans.length,
-    { message: "Emphasis phrases must be unique." },
+    { error: "Emphasis phrases must be unique." },
   );
 
 /** Closed numeral styles for explicit OpenType control (1.7.0). */
@@ -522,8 +522,10 @@ const problemSolutionLayerSchema = z
   .object({
     ...layerBase,
     type: z.literal("problem-solution"),
+    problemLabel: proofText(40).optional(),
     problemTitle: proofText(80),
     problem: proofText(180),
+    solutionLabel: proofText(40).optional(),
     solutionTitle: proofText(80),
     solution: proofText(180),
   })
