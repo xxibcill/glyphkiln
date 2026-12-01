@@ -41,7 +41,7 @@ const uniqueIdentifiers = (maximum: number) =>
     .array(identifier)
     .max(maximum)
     .refine((values) => new Set(values).size === values.length, {
-      message: "Resource identifiers must be unique.",
+      error: "Resource identifiers must be unique.",
     });
 const carouselSourceNote = z
   .object({
@@ -215,7 +215,7 @@ const CreateCampaignDirectionSchema = z
       .array(z.enum(AUTHORING_LOCK_IDS))
       .max(AUTHORING_LOCK_IDS.length)
       .refine((values) => new Set(values).size === values.length, {
-        message: "Authoring locks must be unique.",
+        error: "Authoring locks must be unique.",
       }),
   })
   .strict();
