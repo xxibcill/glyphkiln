@@ -1,7 +1,7 @@
 # Design-document specification
 
 `DesignDocument` is strict, JSON-compatible, and currently versioned at
-`1.6.0`. Schemas `1.0.0`–`1.5.0` remain readable. The
+`1.7.0`. Schemas `1.0.0`–`1.6.0` remain readable. The
 [`benefit-list` layer](benefit-proof-template.md) contains one to three ordered
 title/description items for `benefit-proof@1.0.0`. The organic
 TikTok photo-carousel format requires `1.3.0`; preserved 9:16 carousel documents
@@ -43,6 +43,27 @@ Each role has an exact family and weight plus bounded line height and tracking;
 the selected template decides which semantic layer consumes a role. It also
 adds normalized image `focalPoint` and the closed `none`, `dark-scrim`, and
 `light-scrim` treatment IDs. Earlier schemas reject these fields.
+
+Schema `1.8.0` adds the M1 font model: text layers may set `axes`,
+`namedInstance`, `opticalSizing` and `opsz`, and roles may also set an ordered
+`fallback` stack and `scriptFaces` (`latn`, `thai`), each with a `scale` and
+`baselineShift`. Only template versions with the `fontModel` capability
+implement the layer fields, and only template versions on the M1 typography
+read the role fields; elsewhere both fail with `TEMPLATE_FEATURE_UNSUPPORTED`
+rather than being ignored. The runtime refinement `FONT_AXES_LIMIT` caps
+`axes` at eight tags, which JSON Schema alone does not enforce. See
+[Typography M1](typography-m1.md).
+
+Schema `1.8.0` also carries the M3 line-breaking fields. A document `lexicon`
+and a brand `typography.lexicon` each hold up to 100 Thai words (Thai letters,
+vowels and marks only, NFC, at most 40 code units, unique) that the hybrid Thai
+segmenter never splits. A text layer's `keepTogether` may be the phrase list or
+an object `{ "phrases": [...], "preferBreakAfter": [...] }`; a line break is
+preferred right after each `preferBreakAfter` phrase. Only template versions on
+the M3 typography read `lexicon` and `preferBreakAfter`; other versions keep the
+`phrases` and ignore the rest. 1.8.0 was not yet released when these fields
+were added, so no new schema version was needed (owner decision, 5 November
+2026).
 
 ## Layer union
 
@@ -101,3 +122,13 @@ exclusive eyebrow/badge contract and does not support logo or footer. See the
 [product-and-offer guide](product-offer-template.md).
 
 Schema 1.6.0 adds the four remaining static-ad IDs and strict `comparison-table` and `problem-solution` layers. See [field contracts](static-ad-starter-set.md). The 1.5.0 branch remains closed and unchanged.
+
+Schema 1.7.0 adds closed craft controls: text-layer `emphasis` and `openType`,
+a procedural-decoration `job`, an image `subjectRegion`, the
+`local-dark-scrim` and `local-light-scrim` treatments, and brand `colorRoles`
+with an `accentAreaBudget`. Earlier schemas reject every one of these fields.
+Template versions that do not implement a field fail with
+`TEMPLATE_FEATURE_UNSUPPORTED`. `quote-card@1.3.0`, `statistic-card@1.3.0` and
+`image-led-campaign@1.2.0` implement them. Runtime refinements add
+`EMPHASIS_PHRASE_IN_TEXT`, `UNIQUE_EMPHASIS_PHRASES` and the subject-region
+bounds. See [Type and color craft controls](type-and-color-craft.md).

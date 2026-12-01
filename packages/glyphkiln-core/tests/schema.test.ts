@@ -97,7 +97,7 @@ describe("design document schema", () => {
   });
 
   it("keeps legacy schemas readable while versioning new rendering controls", async () => {
-    expect(DESIGN_DOCUMENT_VERSION).toBe("1.6.0");
+    expect(DESIGN_DOCUMENT_VERSION).toBe("1.8.0");
     expect(SUPPORTED_DESIGN_DOCUMENT_VERSIONS).toEqual([
       "1.0.0",
       "1.1.0",
@@ -106,6 +106,8 @@ describe("design document schema", () => {
       "1.4.0",
       "1.5.0",
       "1.6.0",
+      "1.7.0",
+      "1.8.0",
     ]);
 
     const legacy = await loadExample("product-announcement");
@@ -291,6 +293,7 @@ describe("design document schema", () => {
       expect.arrayContaining([
         expect.objectContaining({ code: "UNIQUE_LAYER_IDS" }),
         expect.objectContaining({ code: "QUIET_REGION_HORIZONTAL_BOUNDS" }),
+        expect.objectContaining({ code: "FONT_AXES_LIMIT" }),
       ]),
     );
     const validateJsonSchema = new Ajv2020().compile(schema);

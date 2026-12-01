@@ -84,6 +84,9 @@ Renderer `0.3.0` owns the pixel change, design schema `1.2.0` owns the optional
 The policy is also included in fingerprint renderer configuration. Legacy
 schemas remain readable and keep their original field surface.
 
+Typography algorithm `2.0.1`, first released in Core `0.5.0`, measures tracking
+from shaped glyphs; the rest of the `2.0.0` policy is unchanged.
+
 Design schema `1.3.0` adds the `tiktok-photo-carousel` format without changing
 the renderer or manifest contracts. Template `tiktok-carousel-slide@1.0.3`
 owns the first 3:4 organic-photo composition. Versions `1.0.1` and `1.0.2` retain
@@ -206,3 +209,62 @@ manual product drafts select `1.2.0`. Shared renderer, design schema, manifest,
 procedural algorithms, campaign-family metadata, and database stay unchanged.
 
 The completed [static-ad starter set](static-ad-starter-set.md) introduces four new templates at 1.0.0, DesignDocument 1.6.0 and authoring metadata 1.7.0. Existing template pixels and shared renderer/manifest versions remain unchanged.
+
+## Editorial fill templates and advisory craft review
+
+[`quote-card@1.2.0` and `statistic-card@1.2.0`](editorial-fill-templates.md)
+are opt-in exact versions that fit copy to its field. Exact `1.1.0` remains
+registered and stays the App default, and saved `1.1.0` documents render
+byte-identically. Authoring metadata advances to `1.8.0` to publish both
+contracts. Shared renderer, design schema, manifest, procedural algorithms and
+database stay unchanged.
+
+Advisory craft review starts at policy `craft-review 1.1.0`. Its findings and
+thresholds are versioned by that policy alone: they never block rendering and
+never enter manifests, fingerprints, render evidence, SVG or PNG bytes, so a
+policy change needs no renderer or template version change.
+
+## Type and color craft controls
+
+DesignDocument `1.7.0` adds the B2 craft controls (emphasis, OpenType settings,
+decoration jobs, subject regions, local scrims, brand color roles with an
+accent budget). Schemas `1.0.0`–`1.6.0` keep their accepted shapes, and
+`DESIGN_DOCUMENT_VERSION` is now `1.7.0`. The new pixels are owned by three new
+template versions: `quote-card@1.3.0`, `statistic-card@1.3.0` and
+`image-led-campaign@1.2.0`. Each pins `emphasis-runs@1.0.0`,
+`opentype-settings@1.0.0`, `size-setting@1.0.0`, `color-roles@1.0.0`,
+`accent-coverage-grid@1.0.0` and (campaign only) `local-copy-scrim-v1`, so
+changing one of these policies needs a new template version. Renderer `0.5.0`,
+the procedural algorithms, `image-treatment-v1`, the typography algorithm and
+manifest `1.2.0` are unchanged. Every existing SVG, PNG and fingerprint stays
+exact. The optional `glyphRun` provenance on path elements does not serialize.
+Authoring metadata `1.8.0` publishes the three versions and lists `1.7.0` as
+compatible with existing templates. App template defaults are unchanged. See
+[Type and color craft controls](type-and-color-craft.md).
+
+## Typography M1 (renderer 0.6.0)
+
+DesignDocument `1.8.0` adds the M1 font model: text layers gain `axes`,
+`namedInstance`, `opticalSizing` and `opsz`; brand typography roles gain the
+same fields plus an ordered `fallback` stack and per-script `scriptFaces`.
+SceneDocument `1.1.0` adds the same model to scene text. The new pixels are
+owned by renderer `0.6.0` and three new template versions,
+`quote-card@1.4.0`, `statistic-card@1.4.0` and `image-led-campaign@1.3.0`.
+Each pins the HarfBuzz shaper (`harfbuzzjs@1.6.4/harfbuzz@15.0.0`) plus
+`script-runs@1.0.0`, `cluster-tracking@1.0.0`, `font-variation@1.0.0`,
+`optical-size-auto@1.0.0` and `script-matching@1.0.0`.
+
+Manifest `1.3.0` and Scene manifest `1.1.0` record font identity v2 and the
+shaper. Scene `1.1.0` sets all its text on the M1 typography.
+
+This milestone departs from the renderer `0.5.0` precedent. The renderer
+identity is now chosen by the render path. Renders on legacy typography
+(every older template version and Scene `1.0.0`) are byte-identical to
+renderer `0.5.0`, so they keep recording renderer `0.5.0`, manifest `1.2.0`
+and Scene manifest `1.0.0`. Their SVG, PNG, manifest and fingerprint bytes
+stay exact, and no reproduction record changes. The exported
+`RENDERER_VERSION` and `MANIFEST_VERSION` name the newest identities, and
+`LEGACY_RENDERER_VERSION` and `LEGACY_MANIFEST_VERSION` name the retained
+ones. Authoring metadata `1.9.0` publishes the three versions and lists
+`1.8.0` as compatible with existing templates. App template choices are unchanged; new App drafts follow `DESIGN_DOCUMENT_VERSION` and are created as `1.8.0`, as they moved to `1.7.0` with B2, on the same legacy template versions and pixels.
+See [Typography M1](typography-m1.md).

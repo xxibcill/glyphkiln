@@ -143,6 +143,12 @@
       "optional": false
     },
     {
+      "name": "harfbuzzjs",
+      "version": "1.6.4",
+      "license": "MIT",
+      "optional": false
+    },
+    {
       "name": "jpeg-js",
       "version": "0.4.4",
       "license": "BSD-3-Clause",
@@ -192,7 +198,7 @@
     },
     {
       "name": "zod",
-      "version": "4.6.2",
+      "version": "4.6.7",
       "license": "MIT",
       "optional": false
     }

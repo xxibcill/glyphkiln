@@ -3,7 +3,7 @@ import {
   inspectImageTextContrast,
   type ContrastRaster,
 } from "../assets/image-contrast.js";
-import { IMAGE_TREATMENTS } from "../assets/image-policy.js";
+import { legacyTreatment } from "../assets/image-policy.js";
 import type { Bounds, QualityIssue } from "../domain/types.js";
 import type { BrandTypographyRole, ImageTreatmentId } from "../schema/index.js";
 import {
@@ -198,13 +198,14 @@ function createImageLedCampaignTemplate(
   };
 }
 
-type RoleSet = {
+export type RoleSet = {
   display: BrandTypographyRole | undefined;
   body: BrandTypographyRole | undefined;
   label: BrandTypographyRole | undefined;
 };
 
-function typographyRoles(context: TemplateRenderContext): RoleSet {
+/** Brand typography roles for display, body and label copy, when declared. */
+export function typographyRoles(context: TemplateRenderContext): RoleSet {
   const typography = context.document.brand.typography;
   if (!("roles" in typography) || typography.roles === undefined) {
     return { display: undefined, body: undefined, label: undefined };
@@ -256,7 +257,7 @@ function addTreatment(
   treatmentId: ImageTreatmentId,
   bounds: Bounds,
 ): void {
-  const treatment = IMAGE_TREATMENTS[treatmentId];
+  const treatment = legacyTreatment(treatmentId);
   if (treatment.opacity === 0) return;
   canvas.scene.elements.push({
     id: `${imageLayerId}-treatment`,

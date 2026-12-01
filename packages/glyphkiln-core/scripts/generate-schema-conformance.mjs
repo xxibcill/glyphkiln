@@ -19,7 +19,106 @@ const comparison = JSON.parse(
 const panels = JSON.parse(
   await readFile(new URL("examples/problem-solution.json", root), "utf8"),
 );
+const b2Campaign = JSON.parse(
+  await readFile(
+    new URL("tests/visual/baselines/image-led-campaign-local-square.design.json", root),
+    "utf8",
+  ),
+);
+const b2Statistic = JSON.parse(
+  await readFile(
+    new URL("tests/visual/baselines/statistic-card-roles.design.json", root),
+    "utf8",
+  ),
+);
+const m1Quote = withM1Headline(
+  JSON.parse(
+    await readFile(new URL("tests/visual/m1/quote-card-m1.design.json", root), "utf8"),
+  ),
+);
+/** DesignDocument 1.8.0 font-model fields on the quote-card@1.4.0 headline. */
+function withM1Headline(document) {
+  const headline = document.layers.find((layer) => layer.type === "headline");
+  headline.axes = { wght: 500 };
+  headline.opticalSizing = "auto";
+  return document;
+}
+function mutateB2(source, callback) {
+  const document = structuredClone(source);
+  callback(document);
+  return document;
+}
 const cases = [
+  {
+    name: "b2-craft-valid",
+    document: structuredClone(b2Campaign),
+    jsonSchemaValid: true,
+    runtimeValid: true,
+  },
+  {
+    name: "b2-color-roles-valid",
+    document: structuredClone(b2Statistic),
+    jsonSchemaValid: true,
+    runtimeValid: true,
+  },
+  {
+    name: "b2-craft-legacy",
+    document: { ...structuredClone(b2Campaign), schemaVersion: "1.6.0" },
+    jsonSchemaValid: false,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-color-roles-legacy",
+    document: { ...structuredClone(b2Statistic), schemaVersion: "1.6.0" },
+    jsonSchemaValid: false,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-emphasis-phrase-missing",
+    document: mutateB2(b2Campaign, (document) => {
+      document.layers.find((layer) => layer.type === "headline").emphasis = [
+        { phrase: "not in the headline", style: "accent" },
+      ];
+    }),
+    jsonSchemaValid: true,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-emphasis-phrase-inside-word",
+    document: mutateB2(b2Campaign, (document) => {
+      const headline = document.layers.find((layer) => layer.type === "headline");
+      const word = headline.text.split(/\s+/).find((candidate) => candidate.length > 4);
+      headline.emphasis = [{ phrase: word.slice(1, -1), style: "accent" }];
+    }),
+    jsonSchemaValid: true,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-emphasis-style-unknown",
+    document: mutateB2(b2Campaign, (document) => {
+      document.layers.find((layer) => layer.type === "headline").emphasis = [
+        { phrase: "fired into form.", style: "underline" },
+      ];
+    }),
+    jsonSchemaValid: false,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-subject-region-sum",
+    document: mutateB2(b2Campaign, (document) => {
+      document.layers.find((layer) => layer.type === "image").subjectRegion.x = 0.9;
+    }),
+    jsonSchemaValid: true,
+    runtimeValid: false,
+  },
+  {
+    name: "b2-accent-budget-excess",
+    document: mutateB2(b2Statistic, (document) => {
+      document.brand.colorRoles.accentAreaBudget = 0.5;
+    }),
+    jsonSchemaValid: false,
+    runtimeValid: false,
+  },
   ...[comparison, panels].flatMap((document) => [
     {
       name: `${document.template.id}-valid`,
@@ -121,6 +220,31 @@ const cases = [
     runtimeValid: false,
   },
 
+  {
+    name: "m1-font-model-valid",
+    document: structuredClone(m1Quote),
+    jsonSchemaValid: true,
+    runtimeValid: true,
+  },
+  {
+    name: "m1-font-model-legacy",
+    document: { ...structuredClone(m1Quote), schemaVersion: "1.7.0" },
+    jsonSchemaValid: false,
+    runtimeValid: false,
+  },
+  {
+    name: "m1-axes-limit",
+    document: mutateB2(m1Quote, (document) => {
+      const layer = document.layers.find((candidate) => candidate.type === "headline");
+      layer.axes = Object.fromEntries(
+        ["wght", "wdth", "opsz", "slnt", "ital", "GRAD", "XTRA", "YOPQ", "YTUC"].map(
+          (tag) => [tag, 1],
+        ),
+      );
+    }),
+    jsonSchemaValid: true,
+    runtimeValid: false,
+  },
   {
     name: "valid",
     document: structuredClone(base),

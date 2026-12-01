@@ -4,8 +4,10 @@ import {
   createRenderFingerprint,
   type RenderFingerprintInput,
 } from "../cache/fingerprint.js";
+import { RENDER_CONFIGURATION } from "../cache/fingerprint-contract.js";
 import {
   GlyphkilnError,
+  RENDERER_VERSION,
   type OutputFormat,
   type QualityIssue,
   type ResolvedAsset,
@@ -18,11 +20,21 @@ import {
   createRenderManifest,
   type ManifestAsset,
   type ManifestFont,
+  type ManifestFontV2,
+  type ManifestTextStack,
   type RenderManifest,
 } from "../provenance/index.js";
+import { collectFontIdentityV2 } from "../provenance/font-identity.js";
+import { loadTypographyEngine } from "../typography/engine.js";
+import {
+  m3TypographyPolicy,
+  type M3TypographyPolicy,
+} from "../typography/m3-policy.js";
+import { M1_TYPOGRAPHY_POLICY } from "../typography/typesetter.js";
+import { documentThaiLexicon } from "../templates/typeset.js";
 import { validateDesignDocument, type DesignDocument } from "../schema/index.js";
 import { checkTemplateRequirements, getTemplate } from "../templates/index.js";
-import type { TemplateRenderResult } from "../templates/types.js";
+import { usesM1Engine, type TemplateRenderResult } from "../templates/types.js";
 import { rasterizeSvg } from "./png.js";
 import { validateCreationTimestamp, validateOutputFormats } from "./options.js";
 import {
@@ -82,10 +94,9 @@ export async function renderGraphic(
   const createdAt = validateCreationTimestamp(
     options.creationTimestamp ?? new Date().toISOString(),
   );
-  const { templateResult, fonts, manifestFonts, qualityIssues } = prepareGraphicScene(
-    document,
-    options,
-  );
+  if (usesM1Engine(getTemplate(document).typography)) await loadTypographyEngine();
+  const { templateResult, fonts, manifestFonts, m1, m3, qualityIssues } =
+    prepareGraphicScene(document, options);
 
   const svg = renderSceneToSvg(templateResult.scene);
   const manifestAssets = collectManifestAssets(document);
@@ -102,8 +113,21 @@ export async function renderGraphic(
       document,
       outputFormat: format,
       assetHashes,
-      fonts: manifestFonts,
+      fonts: m1 === undefined ? manifestFonts : m1.fonts,
       proceduralAlgorithmVersions: templateResult.proceduralAlgorithmVersions,
+      ...(m1 === undefined
+        ? {}
+        : {
+            rendererVersion: RENDERER_VERSION,
+            rendererConfiguration: {
+              ...RENDER_CONFIGURATION,
+              typographyPolicy: {
+                ...RENDER_CONFIGURATION.typographyPolicy,
+                m1: M1_TYPOGRAPHY_POLICY,
+                ...(m3 === undefined ? {} : { m3 }),
+              },
+            },
+          }),
     };
     const fingerprint = createRenderFingerprint(fingerprintInput);
     const outputHash = sha256(bytes);
@@ -123,6 +147,8 @@ export async function renderGraphic(
           ? "deterministic-code-rendering/direct-svg"
           : "deterministic-code-rendering/resvg",
       qualityIssues,
+      ...(m1 === undefined ? {} : { m1 }),
+      ...(m3 === undefined ? {} : { m3 }),
     });
     outputs.push({
       format,
@@ -139,6 +165,10 @@ export type PreparedGraphicScene = {
   templateResult: TemplateRenderResult;
   fonts: FontRegistry;
   manifestFonts: ManifestFont[];
+  /** Font identity v2 for templates on the M1 typography. */
+  m1: { fonts: ManifestFontV2[]; textStacks: ManifestTextStack[] } | undefined;
+  /** The M3 policy record for templates on the M3 typography. */
+  m3: M3TypographyPolicy | undefined;
   qualityIssues: QualityIssue[];
 };
 
@@ -161,15 +191,27 @@ export function prepareGraphicScene(
   validateAssetReferences(document, assets);
   const fonts = new FontRegistry(options.fonts ?? []);
   fonts.validateDeclarations(document.fonts);
-  const templateResult = template.render({ document, assets, fonts });
+  const templateResult = template.render({
+    document,
+    assets,
+    fonts,
+    ...(template.typography === undefined ? {} : { typography: template.typography }),
+  });
   const manifestFonts = collectManifestFonts(document, templateResult.scene, fonts);
+  const m3 =
+    template.typography === "m3"
+      ? m3TypographyPolicy(documentThaiLexicon(document))
+      : undefined;
+  const m1 = usesM1Engine(template.typography)
+    ? collectFontIdentityV2(document.fonts, templateResult.scene)
+    : undefined;
   const qualityIssues = [
     ...requirementIssues,
     ...documentQuality.issues,
     ...templateResult.qualityIssues,
   ];
   blockOnQualityErrors(qualityIssues, documentQuality.textLayout);
-  return { templateResult, fonts, manifestFonts, qualityIssues };
+  return { templateResult, fonts, manifestFonts, m1, m3, qualityIssues };
 }
 
 function collectManifestAssets(document: DesignDocument): ManifestAsset[] {
@@ -191,8 +233,14 @@ function collectManifestFonts(
     ),
   );
   const used = new Map<string, ManifestFont>();
-  for (const element of flattenSceneElements(scene.elements)) {
-    if (element.type !== "text") continue;
+  for (const sceneElement of flattenSceneElements(scene.elements)) {
+    const element =
+      sceneElement.type === "text"
+        ? sceneElement
+        : sceneElement.type === "path" && sceneElement.glyphRun !== undefined
+          ? { id: sceneElement.id, ...sceneElement.glyphRun }
+          : undefined;
+    if (element === undefined) continue;
     const key = fontReferenceKey(
       element.fontFamily,
       element.fontWeight,

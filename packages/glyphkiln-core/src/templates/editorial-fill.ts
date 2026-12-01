@@ -1,5 +1,5 @@
 import type { Bounds } from "../domain/types.js";
-import { pathDataBounds } from "../craft/geometry.js";
+import { pathDataBounds } from "../layout/path-bounds.js";
 import { contrastRatio } from "../layout/index.js";
 import {
   addQuietRegionIssue,
@@ -12,18 +12,20 @@ import {
   type TextFitOptions,
   type TextLayer,
 } from "./shared.js";
+import { layoutText } from "../typography/layout-text.js";
 import type { TemplateDefinition, TemplateRenderContext } from "./types.js";
 
 /**
  * Editorial "fill the field" compositions (1.2.0). They respond to the amount
  * of copy instead of placing small text in a fixed panel: type is fitted to the
- * whole copy field, the content block is centered in it, and the accent is used
- * once, on the element that carries the idea.
+ * whole copy field, the quote block is centered in it (the statistic anchors its
+ * headline to the top and trend to the bottom), and the accent is used once, on
+ * the element that carries the idea.
  */
 
 type CopyField = { bounds: Bounds; ground: string };
 
-const COMMON_FORMATS = [
+export const COMMON_FORMATS = [
   "linkedin-landscape",
   "instagram-square",
   "instagram-portrait",
@@ -73,7 +75,7 @@ function signalColor(
   return canvas.textColor;
 }
 
-function unitFor(canvas: TemplateCanvas): number {
+export function unitFor(canvas: TemplateCanvas): number {
   return Math.min(
     canvas.scene.dimensions.width / 1080,
     canvas.scene.dimensions.height / 1080,
@@ -83,28 +85,37 @@ function unitFor(canvas: TemplateCanvas): number {
 /**
  * Display type should not end on an isolated word. Step the preferred size down
  * (to at most 80% of the first fit) until the fitted copy has no orphan line.
+ * A step that does not shrink the fit, such as when the layer pins its own
+ * fontSize, ends the search and keeps the first fit.
  */
 function fitWithoutOrphan(
   context: TemplateRenderContext,
   layer: TextLayer,
   box: Bounds,
   options: TextFitOptions,
-): { options: TextFitOptions; fitted: ReturnType<typeof measureText>["fitted"] } {
-  let fitted = measureText(context, layer, box, options).fitted;
+): {
+  options: TextFitOptions;
+  fitted: ReturnType<typeof measureText>["fitted"];
+  family: string;
+  weight: number;
+} {
+  const { fitted, family, weight } = measureText(context, layer, box, options);
   const floor = Math.max(options.minimumFontSize, fitted.fontSize * 0.8);
   let current = options;
   let candidate = fitted;
   while (candidate.issues.some((issue) => issue.code === "ORPHAN_LINE")) {
     const next = candidate.fontSize - 1;
-    if (next < floor) return { options, fitted };
+    if (next < floor) return { options, fitted, family, weight };
     current = { ...options, preferredFontSize: next };
-    candidate = measureText(context, layer, box, current).fitted;
+    const smaller = measureText(context, layer, box, current).fitted;
+    if (smaller.fontSize >= candidate.fontSize)
+      return { options, fitted, family, weight };
+    candidate = smaller;
   }
-  fitted = candidate;
-  return { options: current, fitted };
+  return { options: current, fitted: candidate, family, weight };
 }
 
-function syntheticLayer(
+export function syntheticLayer(
   id: string,
   type: "headline" | "subtitle" | "footer",
   text: string,
@@ -170,12 +181,12 @@ export const quoteCardTypographicTemplate: TemplateDefinition = {
       lineHeight: 1.06,
       tracking: -0.015,
     };
-    const { options: fittedQuoteOptions, fitted: quoteFit } = fitWithoutOrphan(
-      context,
-      quote,
-      quoteBox,
-      quoteOptions,
-    );
+    const {
+      options: fittedQuoteOptions,
+      fitted: quoteFit,
+      family: quoteFamily,
+      weight: quoteWeight,
+    } = fitWithoutOrphan(context, quote, quoteBox, quoteOptions);
     const blockHeight = markBand + quoteFit.height + gap + attributionFit.height;
     const offset = Math.max(0, (inner.height - blockHeight) / 2);
     const top = inner.y + offset;
@@ -188,6 +199,8 @@ export const quoteCardTypographicTemplate: TemplateDefinition = {
       bottom: top + markBand - Math.min(markBand * 0.18, quoteFit.fontSize * 0.2),
       inkHeight: markHeight,
       color: mark,
+      family: quoteFamily,
+      weight: quoteWeight,
     });
     const quoteElement = addText(
       canvas,
@@ -215,24 +228,36 @@ export const quoteCardTypographicTemplate: TemplateDefinition = {
   },
 };
 
-function addHangingQuoteMark(
+export function addHangingQuoteMark(
   canvas: TemplateCanvas,
   context: TemplateRenderContext,
-  input: { id: string; x: number; bottom: number; inkHeight: number; color: string },
+  input: {
+    id: string;
+    x: number;
+    bottom: number;
+    inkHeight: number;
+    color: string;
+    /** The quotation's resolved face, so the mark adds no undeclared font. */
+    family: string;
+    weight: number;
+  },
 ): void {
-  const family = context.document.brand.typography.headlineFamily;
+  const { family, weight } = input;
+  // The mark is decorative: a face without the glyph draws no mark rather
+  // than a .notdef box.
+  if (context.fonts.missingCodePoints("“", family, weight, "normal").length > 0) return;
   const outline = (fontSize: number, x: number, y: number): string =>
-    context.fonts.outlineText({
-      lines: ["“"],
-      family,
-      weight: 700,
-      style: "normal",
-      fontSize,
-      lineHeight: 1,
-      x,
-      y,
+    layoutText({
+      text: "“",
+      registry: context.fonts,
+      face: { family, weight, style: "normal" },
+      box: { x, y, width: 0, height: 0 },
+      layerId: input.id,
+      sizing: { mode: "fixed", fontSize },
+      setting: { kind: "absolute", lineHeight: 1 },
       align: "left",
-    })[0]!;
+      detail: "glyphs",
+    }).lines[0]!.set!.outline;
   const probe = pathDataBounds(outline(100, 0, 0));
   if (probe === null || probe.height <= 0) return;
   const fontSize = (100 * input.inkHeight) / probe.height;

@@ -19,7 +19,7 @@ import { describeLayout } from "../src/craft/layout.js";
 import { encode as encodeJpeg } from "jpeg-js";
 import { PNG } from "pngjs";
 
-import type { FontRegistry } from "../src/fonts/index.js";
+import { FontRegistry } from "../src/fonts/index.js";
 import {
   buildCraftModel,
   type CraftElement,
@@ -345,7 +345,7 @@ describe("product color", () => {
 
 describe("image placement and decoding", () => {
   const source = raster(200, 100, OCHRE);
-  const noFonts = {} as FontRegistry;
+  const fonts = new FontRegistry();
   function build(elements: SceneKernelElement[], decoded: CraftRaster | null = source) {
     const scene: SceneKernel = {
       dimensions: { width: 400, height: 400 },
@@ -357,7 +357,7 @@ describe("image placement and decoding", () => {
     return buildCraftModel({
       scene,
       raster: raster(400, 400, [255, 255, 255]),
-      fonts: noFonts,
+      fonts,
       accentColors: [],
       decodeImage: () => decoded,
     });

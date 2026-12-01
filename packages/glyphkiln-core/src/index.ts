@@ -2,11 +2,40 @@ export {
   DESIGN_DOCUMENT_VERSION,
   SUPPORTED_DESIGN_DOCUMENT_VERSIONS,
   MANIFEST_VERSION,
+  M3_MANIFEST_VERSION,
+  LEGACY_MANIFEST_VERSION,
   PRODUCT_CLAIM,
   RENDERER_NAME,
   RENDERER_VERSION,
+  LEGACY_RENDERER_VERSION,
   GlyphkilnError,
 } from "./domain/types.js";
+export type { ManifestVersion, RendererVersion } from "./domain/types.js";
+export {
+  HARFBUZZ_SHAPER_ID,
+  HARFBUZZ_SHAPER_IDENTITY,
+  HARFBUZZ_VERSION,
+  HARFBUZZ_WASM_SHA256,
+  HARFBUZZJS_VERSION,
+} from "./fonts/harfbuzz.js";
+export { loadTypographyEngine } from "./typography/engine.js";
+export {
+  FONT_VARIATION_POLICY_VERSION,
+  OPTICAL_SIZE_POLICY,
+  OPTICAL_SIZE_POLICY_VERSION,
+  SCRIPT_MATCHING_POLICY,
+  SCRIPT_MATCHING_POLICY_VERSION,
+  automaticOpticalSize,
+} from "./typography/font-model.js";
+export {
+  SCRIPT_RUNS_POLICY,
+  SCRIPT_RUNS_POLICY_VERSION,
+} from "./typography/script-runs.js";
+export {
+  CLUSTER_TRACKING_POLICY,
+  CLUSTER_TRACKING_POLICY_VERSION,
+  M1_TYPOGRAPHY_POLICY,
+} from "./typography/typesetter.js";
 export type {
   AssetOrigin,
   Bounds,
@@ -29,12 +58,19 @@ export {
   TEMPLATE_IDS,
   FocalPointSchema,
   IMAGE_TREATMENT_IDS,
+  LOCAL_IMAGE_TREATMENT_IDS,
+  BRAND_COLOR_ROLE_IDS,
+  DECORATION_JOB_IDS,
+  OPENTYPE_NUMERAL_STYLE_IDS,
+  TEXT_EMPHASIS_STYLE_IDS,
   createDesignDocument,
   getDesignDocumentJsonSchema,
   validateDesignDocument,
 } from "./schema/index.js";
 export type {
   AssetDeclaration,
+  BrandColorRoleSet,
+  BrandColorRoles,
   BrandSnapshot,
   BrandTypographyRole,
   CreateDesignDocumentInput,
@@ -42,9 +78,16 @@ export type {
   DesignLayer,
   FontDeclaration,
   FocalPoint,
+  DecorationJobId,
   ImageTreatmentId,
+  LegacyImageTreatmentId,
+  LocalImageTreatmentId,
+  NormalizedRegion,
+  OpenTypeFeatureSettings,
   ProceduralStyleId,
   TemplateId,
+  TextEmphasisSpan,
+  TextEmphasisStyleId,
   ValidationProblem,
   ValidationResult,
 } from "./schema/index.js";
@@ -190,6 +233,15 @@ export {
   FontRegistry,
   createDevelopmentFont,
 } from "./fonts/index.js";
+export {
+  BUNDLED_FONT_FAMILIES,
+  BUNDLED_FONT_FILES,
+  BUNDLED_FONT_SOURCE,
+  bundledFontFile,
+  resolveBundledFont,
+  type BundledFontFamily,
+  type BundledFontFile,
+} from "./fonts/bundled.js";
 export { AssetRegistry } from "./assets/index.js";
 export {
   COLOR_NORMALIZATION_IMPLEMENTATION,
@@ -293,7 +345,13 @@ export type {
 
 export { inspectDesignDocument } from "./inspect.js";
 export type { DesignInspection } from "./inspect.js";
-export type { RenderManifest } from "./provenance/index.js";
+export type {
+  LegacyRenderManifest,
+  M1RenderManifest,
+  ManifestFontV2,
+  ManifestTextStack,
+  RenderManifest,
+} from "./provenance/index.js";
 export { verifyRenderReproduction } from "./provenance/index.js";
 
 export {
