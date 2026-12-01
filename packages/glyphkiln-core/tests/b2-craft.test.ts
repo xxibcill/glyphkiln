@@ -105,7 +105,7 @@ describe("B2 quotation typography", () => {
     const document = await baseline("quote-card-roles");
     layer(document, "headline")["fontWeight"] = 400;
     document.fonts = document.fonts.filter((font) => font.weight !== 700);
-    const outline = vi.spyOn(FontRegistry.prototype, "outlineText");
+    const outline = vi.spyOn(FontRegistry.prototype, "setLines");
     try {
       const result = await render(document);
       expect(svgText(result)).toContain('id="quote-mark"');

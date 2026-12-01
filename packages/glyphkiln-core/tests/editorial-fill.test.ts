@@ -168,7 +168,7 @@ describe("editorial fill templates 1.2.0", () => {
     if (quote?.type !== "headline") throw new Error("Missing headline layer.");
     quote.fontWeight = 400;
     document.fonts = document.fonts.filter((font) => font.weight !== 700);
-    const outline = vi.spyOn(FontRegistry.prototype, "outlineText");
+    const outline = vi.spyOn(FontRegistry.prototype, "setLines");
     try {
       const result = await renderGraphic(document, {
         formats: ["svg"],
