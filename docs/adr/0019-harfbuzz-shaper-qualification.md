@@ -4,9 +4,8 @@ Status: accepted
 
 Proposed 4 November 2026 at the end of typography milestone M0 and **accepted by
 the owner on 4 November 2026**, including plan question Q2 (the runtime size)
-([plan](../plans/typography-engine-plan.md) §4, §5 M0 item 6). The owner accepts
-or rejects it. Nothing in this ADR changes pixels; it decides which shaper new
-typography policies use from M1.
+([plan](../plans/typography-engine-plan.md) §4, §5 M0 item 6). Nothing in this
+ADR changes pixels; it decides which shaper new typography policies use from M1.
 
 ## Context
 
@@ -174,8 +173,10 @@ unused `harfbuzz-subset.wasm`.
      Determinism); Linux on Node 22 and 24 was already shown;
    - ~~a per-face outline cache, so warm outline cost is at most 2× fontkit's~~
      — met in M1 (see below);
-   - ~~a cold first-shaped-line budget of ≤ 100 ms and warm shaping no slower
-     than fontkit, on CI~~ — met in M1, checked by `npm test`;
+   - a cold first-shaped-line budget of ≤ 100 ms and warm shaping no slower
+     than fontkit, on CI — **partly met** in M1: the budgets hold and
+     `npm test` checks them, but the repository has no hosted CI yet, so
+     they run only where the gate is run;
    - ~~the open `seven`→`eight` kerning difference explained~~ — explained in
      M1: a fontkit defect;
    - ~~the owner's answer to plan question Q2~~ — the owner accepted about
@@ -194,7 +195,13 @@ remaining conditions:
   importing Core's HarfBuzz module (with the wasm hash check) to the first
   shaped and outlined Inter line: 48 ms, against fontkit's 224. Warm shaping
   was 51 µs per line, against fontkit's 177. The script takes medians and
-  measures once more before it fails.
+  measures once more before it fails. These compare the raw shapers. Set
+  through the full M1 typesetter (script runs, coverage, instances, cluster
+  tracking), a corpus line costs about the same as the legacy FontRegistry
+  path: within about 6% on macOS arm64 on 21 November 2026. The script
+  reports that number too and fails above 1.25×, as a regression guard.
+  There is no hosted CI yet; until there is, the budgets are checked only
+  where `npm test` runs.
 - **`seven`→`eight`.** Inter's `GPOS` has a `kern` feature under `latn` with
   lookups `[2, 3, 1]` and one under `DFLT` with `[2, 3, 1, 2, 3, 1]`, in which
   every lookup appears twice. Digits alone have no strong script, so fontkit
@@ -202,6 +209,14 @@ remaining conditions:
   HarfBuzz applies each lookup once, as the OpenType processing model requires
   (−29), under `DFLT` and `latn` alike, and fontkit gives −29 under `latn`.
   HarfBuzz is correct. `tests/typography-m1.test.ts` pins both values.
+
+- **What the wasm hash proves.** Core hashes `harfbuzz.wasm` before it
+  imports harfbuzzjs, whose entry point then reads and compiles the file
+  again; it cannot be handed the verified bytes. The check therefore catches
+  a wrong or corrupted install, not a hostile one: a writer to
+  `node_modules` could swap the file between the reads or change the
+  unhashed JS glue. A read-only install and isolated rendering are the
+  boundary for that.
 
 harfbuzzjs is now a runtime dependency of `@glyphkiln/core`. It is loaded
 lazily, so legacy renders never load it. See [Typography M1](../typography-m1.md).

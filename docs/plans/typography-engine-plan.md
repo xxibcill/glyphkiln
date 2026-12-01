@@ -23,7 +23,10 @@ OpenType, HarfBuzz, ICU/ICU4X, Typst, TeX, Pango/libthai, SkParagraph, CoreText,
 DirectWrite, BudouX, fontkit, OFL, WCAG), a 33-row capability matrix, a Thai
 engine guide and a deterministic-engine design guide. Local probes on the same
 day measured the defects quoted in §3.1. Documented facts and inference are kept
-apart there; this plan marks its own judgments as recommendations.
+apart there; this plan marks its own judgments as recommendations. The vault is
+not in the repository, so reviewers cannot check it yet: M0 commits a summary
+under `docs/research/typography-engines-2026-11/` with the source list and
+dates, the capability matrix and the probe scripts behind §3.1.
 
 ## 1. Summary
 
@@ -69,47 +72,47 @@ InDesign, Illustrator and Figma.
 
 ### 2.1 Parity matrix
 
-| ID  | Capability                                     | Reference behaviour                                                                                                        | Class | Acceptance test (all must pass)                                                                                                                                                                                                                                                                                                                            |
-| --- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T01 | Script-run shaping                             | All three shape mixed text correctly; HarfBuzz requires one script per run                                                 | P     | On corpus C-MIX (≥ 200 Thai/Latin/digit lines), each line's glyph IDs and positions equal the concatenation of each script run shaped alone with its script tag, as produced by the pinned oracle `hb-shape`; 100 % of lines, 0 font-unit difference                                                                                                       |
-| T02 | OpenType feature control                       | FG: all font features incl. stylistic sets and character variants; ID/AI: OpenType menu                                    | P     | For each closed setting (kern, liga, clig, dlig, calt, tnum, pnum, lnum, onum, case, smcp, c2sc, frac, sups, subs, zero, ss01–ss20, cv01–cv99, salt) on a face that has it, glyph IDs equal `hb-shape` with the same features; on a face without it, `OPENTYPE_FEATURE_UNAVAILABLE` and output identical to default                                        |
-| T03 | All variable axes and named instances          | FG: Variable tab; CSS high-level axis properties                                                                           | P     | For every `fvar` axis of the 12 approved families and Inter, outlines at min, default and max equal an offline reference instancer within 0.5/1000 em per point; named instances resolve by name; explicit out-of-range values are rejected with a stable code                                                                                             |
-| T04 | Automatic optical size                         | CSS `font-optical-sizing: auto`; OpenType: select from text size, clamp, allow override                                    | P     | Under policy `optical-size-auto@1.0.0`, the chosen `opsz` equals the documented size mapping (§5, M1) for the test sizes, is clamped at axis limits, and is overridden by an explicit value; Inter headlines at a reference size ≥ the documented threshold render with `opsz` 32                                                                          |
-| T05 | Font fallback and composite fonts by script    | ID: composite fonts (per-range font, size, baseline); CSS §5.3 cluster matching                                            | P     | With a stack [Latin face, Thai face], every Thai cluster comes from the Thai face and every Latin cluster from the Latin face; no grapheme cluster is split across faces; `MISSING_GLYPH` only when no face in the stack covers a whole cluster; the manifest lists each face actually used                                                                |
-| T06 | Cross-script optical matching                  | ID composite fonts: relative size and baseline shift per range                                                             | P     | With `auto` matching, rendered Latin x-height to Thai body height (measured on ink of x and น) is 1.00 ± 0.03 for each approved Thai–Latin pairing; explicit per-pair scale and shift reproduce exactly                                                                                                                                                    |
-| T07 | Kerning across style runs                      | ID: metrics kerning default; kerning independent of colour/paint                                                           | P     | A paint-only emphasis (accent, muted) gives glyph positions identical to the unstyled line; pair kerning is kept across a paint-only run boundary                                                                                                                                                                                                          |
-| T08 | Tracking per character unit                    | CSS: between typographic character units, never at line ends, optional ligatures off; Thai: sara am splits around nikhahit | P     | For C-TH at tracking −0.02, 0.05 and 0.1 em, every mark's offset to its base equals the offset at tracking 0; line width = untracked width + (clusters − 1) × tracking; no trailing tracking; with tracking > 0 the nikhahit stays over its consonant and the gap falls before sara aa; optional ligatures off unless explicitly requested                 |
-| T09 | Unicode line-break opportunities               | UAX #14 via ICU in every reference stack                                                                                   | P     | 100 % of `LineBreakTest.txt` (Unicode 17.0.0) for untailored rules; NBSP, NNBSP and WJ never break; ZWSP and SHY allow a break; a break is allowed after a hard hyphen; each documented tailoring (Thai, number + unit, Thai line edges) has its own fixtures                                                                                              |
-| T10 | Thai segmentation quality                      | ID: dictionary line breaking (World-Ready composer); CSS: must analyse SA text                                             | P     | On gold set G-TH (≥ 2,000 annotated boundaries; source and licence approved by the owner), ≥ 99 % of chosen line breaks at 5 widths fall on gold-acceptable boundaries; 0 breaks inside a Thai syllable; every probe regression (กรุงเทพมหานคร, โปรโมชั่นพิเศษ, Static Ads T04) passes; ๆ never starts a line; currency or amount plus unit stays together |
-| T11 | Total-fit paragraph composer                   | ID Paragraph Composer (default); AI Every-line Composer; TeX/Typst Knuth–Plass                                             | P     | On C-PARA (≥ 100 Latin and ≥ 50 Thai paragraphs, 3 widths), total demerits ≤ greedy for 100 % of cases; byte-identical in fresh processes; a 2,000-character paragraph composes in < 50 ms p95 on CI with active nodes ≤ the configured cap                                                                                                                |
-| T12 | Ragged modes: balance and pretty               | ID Balance Ragged Lines; FG Balance and Pretty; CSS `text-wrap-style`                                                      | P     | Balance: for ≤ 5 lines the line count equals greedy, and slack standard deviation ≤ greedy's in 100 % of cases. Pretty: no one-word final line whenever an alternative exists within the rag limit (100 %). Applies to Latin and Thai alike                                                                                                                |
-| T13 | Justification with limits                      | ID: word 80/100/133 %, letter ±, glyph scaling 97–103 %; Thai: stretch phrase spaces first                                 | P     | Justified lines are flush within 0.001 px; Latin word spaces stay within [min, max] or `HJ_SPACING_VIOLATION` is reported with its line; Thai stretches spaces first, uses inter-cluster spacing only when spaces are insufficient, never inside a cluster, and ignores ZWSP; last-line modes left, center, right and all                                  |
-| T14 | Hyphenation (en-US first)                      | ID/AI hyphenation settings; TeX Liang patterns                                                                             | P     | Pinned en-US patterns reproduce the TeX reference hyphenation of the pattern package's test words (100 %); limits enforced (word ≥ 5, ≥ 2 before, ≥ 3 after by default; ≤ 2 consecutive hyphenated lines; capitalized and last-word switches); SHY honoured; Thai never hyphenated                                                                         |
-| T15 | Widows, orphans, runts and keeps               | ID Keep Options; Typst costs                                                                                               | P     | `keepTogether` honoured in 100 % of cases; runt cost removes single-word final lines whenever an alternative exists; across frames (M8), widow and orphan minimums are honoured or reported with locators                                                                                                                                                  |
-| T16 | Protrusion and hanging punctuation             | ID optical margin alignment; AI Roman Hanging Punctuation; FG hanging quotes and lists; TeX protrusion                     | P     | With protrusion on, each glyph listed in the pinned table hangs by table value × size exactly; on fixture columns the ink-edge deviation between lines starting with “ ' - T A V and plain letters is ≤ 0.5 % of the font size; off by default                                                                                                             |
-| T17 | Glyph scaling in justification                 | ID Glyph Scaling (advised ±3 %); TeX font expansion                                                                        | G     | Off by default; when on, horizontal outline scale stays within [min, max] (default 98–102 %), is recorded per line in evidence, and is never applied to Thai unless a separate switch is on                                                                                                                                                                |
-| T18 | Paragraph and character styles                 | ID paragraph/character styles with Based On; FG text styles                                                                | P     | Resolution is a pure function of data; `basedOn` cycles are rejected; depth ≤ 8; a table test covers every inherited property; resolved styles appear in render evidence                                                                                                                                                                                   |
-| T19 | Pattern styles                                 | ID GREP and nested styles                                                                                                  | G     | Closed pattern kinds only (literal phrase, number + unit, first N words, first line, digits run); no regex; each kind has fixtures and is bounded in count and length                                                                                                                                                                                      |
-| T20 | Tabs, lists, indents, spacing                  | ID tabs with leaders; AI/FG lists; FG hanging lists                                                                        | P     | Decimal tabs align decimal separators within 0.01 px; hanging list text aligns with the frame edge; space before and after collapse per documented rule                                                                                                                                                                                                    |
-| T21 | Drop caps and initials                         | ID drop caps (N lines, M characters)                                                                                       | P     | An N-line drop cap's cap-height top aligns with line 1 cap height and its baseline with line N's baseline, both within 0.5 px                                                                                                                                                                                                                              |
-| T22 | Vertical metrics, leading trim, first baseline | ID First Baseline Offset; FG vertical trim; Typst top/bottom edge                                                          | P     | First-baseline modes (ascent, cap height, x-height, fixed) place the baseline as specified within 0.01 px; cap-height trim leaves the box top within 0.5 px of measured cap-height ink; Thai uses script-specific trim edges                                                                                                                               |
-| T23 | Baseline grid                                  | ID Align to Baseline Grid, first line only                                                                                 | P     | With the grid on, every baseline is an integer multiple of the grid increment from the frame origin; Thai lines with larger leading snap to the next grid line                                                                                                                                                                                             |
-| T24 | Columns, threaded frames, span/split           | ID frames, threading, Span/Split Columns, vertical justification                                                           | P     | Text concatenated across frames equals the source with no loss or duplication; balanced columns differ by ≤ 1 line; spanning paragraphs balance the text before them                                                                                                                                                                                       |
-| T25 | Text wrap around shapes and images             | ID text wrap (bounding box, object shape, alpha)                                                                           | P     | No glyph ink pixel falls inside the exclusion shape plus offset (raster check at 2×); the composer receives per-line measures                                                                                                                                                                                                                              |
-| T26 | Text on a path                                 | ID/AI Type on a Path                                                                                                       | P     | Glyph origins lie on the path within 0.01 px and rotate to its tangent; overflow is reported                                                                                                                                                                                                                                                               |
-| T27 | Font identity and provenance                   | ID packages fonts with documents; Glyphkiln hashes faces                                                                   | P     | The manifest records the file hash, named instance or axis coordinates, features, the fallback stack used, and the hashes of segmentation data and hyphenation patterns; fingerprints change when any of them changes                                                                                                                                      |
-| T28 | Selectable, searchable, accessible output      | ID tagged PDF; WCAG 1.4.5 prefers real text                                                                                | P     | The SVG text companion places each grapheme cluster at its glyph origin (±0.01 px) with `xml:lang`; with PDF (C6/D-4), pinned `pdftotext` extraction equals the source text in reading order for 100 % of fixtures, including Thai and ligatures                                                                                                           |
-| T29 | Diagnostics                                    | ID highlights H&J, keep and substitution violations                                                                        | G     | Every H&J, keep, substitution and missing-cluster event is a `QualityIssue` with layer, line and range locators; no silent fallback                                                                                                                                                                                                                        |
-| T30 | Bounded resources                              | — (Glyphkiln rule)                                                                                                         | G     | Shaping calls per paragraph ≤ k × break units (no re-shaping of whole candidate lines); hard caps on paragraph length, styles, stacks and active nodes, each with a stable error                                                                                                                                                                           |
-| T31 | Colour fonts                                   | ID/FG show COLR and SVG fonts                                                                                              | X now | Later option: COLRv0/v1 to SVG paths and gradients with byte-exact baselines; until then `COLOR_GLYPH_UNSUPPORTED` stays                                                                                                                                                                                                                                   |
-| T32 | Bidi and vertical text                         | ID World-Ready/Japanese composers                                                                                          | X now | Architecture only: itemizer and shaper carry direction and vertical slots; rejection diagnostics stay until D-2 is triggered                                                                                                                                                                                                                               |
+| ID  | Capability                                     | Reference behaviour                                                                                                        | Class | Acceptance test (all must pass)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T01 | Script-run shaping                             | All three shape mixed text correctly; HarfBuzz requires one script per run                                                 | P     | On corpus C-MIX (≥ 200 Thai/Latin/digit lines), run boundaries and script tags equal the itemizer reference for 100 % of lines. On the HarfBuzz path, each line's glyph IDs and positions equal the concatenation of each script run shaped alone with its script tag by the independent oracle (§6), with 0 font-unit difference. On the fontkit path, every difference from the oracle is on a reviewed allowlist                                                                                             |
+| T02 | OpenType feature control                       | FG: all font features incl. stylistic sets and character variants; ID/AI: OpenType menu                                    | P     | For each closed setting (kern, liga, clig, dlig, calt, tnum, pnum, lnum, onum, case, smcp, c2sc, frac, sups, subs, zero, ss01–ss20, cv01–cv99, salt) on a face that has it, glyph IDs equal `hb-shape` with the same features; on a face without it, `OPENTYPE_FEATURE_UNAVAILABLE` and output identical to default                                                                                                                                                                                             |
+| T03 | All variable axes and named instances          | FG: Variable tab; CSS high-level axis properties                                                                           | P     | For every `fvar` axis of the 12 approved families and Inter, outlines at min, default and max equal an offline reference instancer within 0.5/1000 em per point; named instances resolve by name; explicit out-of-range values are rejected with a stable code                                                                                                                                                                                                                                                  |
+| T04 | Automatic optical size                         | CSS `font-optical-sizing: auto`; OpenType: select from text size, clamp, allow override                                    | P     | Under policy `optical-size-auto@1.0.0`, the chosen `opsz` equals the documented size mapping (§5, M1) for the test sizes, is clamped at axis limits, and is overridden by an explicit value; Inter (`opsz` 14–32) reaches `opsz` 32 at ≥ 42.67 px (32 ÷ 0.75) at the reference                                                                                                                                                                                                                                  |
+| T05 | Font fallback and composite fonts by script    | ID: composite fonts (per-range font, size, baseline); CSS §5.3 cluster matching                                            | P     | With a stack [Latin face, Thai face], every Thai cluster comes from the Thai face and every Latin cluster from the Latin face; no grapheme cluster is split across faces; `MISSING_GLYPH` only when no face in the stack covers a whole cluster; the manifest lists each face actually used                                                                                                                                                                                                                     |
+| T06 | Cross-script optical matching                  | ID composite fonts: relative size and baseline shift per range                                                             | P     | With `auto` matching, rendered Latin x-height to Thai body height (measured on ink of x and น) is 1.00 ± 0.03 for each approved Thai–Latin pairing; explicit per-pair scale and shift reproduce exactly                                                                                                                                                                                                                                                                                                         |
+| T07 | Kerning across style runs                      | ID: metrics kerning default; kerning independent of colour/paint                                                           | P     | A paint-only emphasis (accent, muted) gives glyph positions identical to the unstyled line; pair kerning is kept across a paint-only run boundary                                                                                                                                                                                                                                                                                                                                                               |
+| T08 | Tracking per character unit                    | CSS: between typographic character units, never at line ends, optional ligatures off; Thai: sara am splits around nikhahit | P     | For C-TH at tracking −0.02, 0.05 and 0.1 em, every mark's offset to its base equals the offset at tracking 0; a tracking unit is a grapheme cluster (UAX #29), except that a cluster ending in sara am (U+0E33, a SpacingMark) counts as two units: base with nikhahit, then sara aa; line width = untracked width + (units − 1) × tracking; no trailing tracking; with tracking > 0 the nikhahit stays over its consonant and the gap falls before sara aa; optional ligatures off unless explicitly requested |
+| T09 | Unicode line-break opportunities               | UAX #14 via ICU in every reference stack                                                                                   | P     | 100 % of `LineBreakTest.txt` (Unicode 17.0.0) for untailored rules; NBSP, NNBSP and WJ never break; ZWSP and SHY allow a break; a break is allowed after a hard hyphen; each documented tailoring (Thai, number + unit, Thai line edges) has its own fixtures                                                                                                                                                                                                                                                   |
+| T10 | Thai segmentation quality                      | ID: dictionary line breaking (World-Ready composer); CSS: must analyse SA text                                             | P     | On gold set G-TH (≥ 2,000 annotated boundaries; source and licence approved by the owner), ≥ 99 % of chosen line breaks at 5 widths fall on gold-acceptable boundaries; 0 breaks inside a Thai syllable; every probe regression (กรุงเทพมหานคร, โปรโมชั่นพิเศษ, Static Ads T04) passes; ๆ never starts a line; currency or amount plus unit stays together                                                                                                                                                          |
+| T11 | Total-fit paragraph composer                   | ID Paragraph Composer (default); AI Every-line Composer; TeX/Typst Knuth–Plass                                             | P     | On C-PARA (≥ 100 Latin and ≥ 50 Thai paragraphs, 3 widths), total demerits ≤ greedy for 100 % of cases; byte-identical in fresh processes; a 2,000-character paragraph composes with shaping calls ≤ k × break units and active nodes ≤ the configured cap (deterministic counts); wall-clock time is a reported benchmark (target < 50 ms p95), not a gate                                                                                                                                                     |
+| T12 | Ragged modes: balance and pretty               | ID Balance Ragged Lines; FG Balance and Pretty; CSS `text-wrap-style`                                                      | P     | Balance: for ≤ 5 lines the line count equals greedy, and slack standard deviation ≤ greedy's in 100 % of cases. Pretty: no one-word final line whenever an alternative exists within the rag limit (100 %). Applies to Latin and Thai alike                                                                                                                                                                                                                                                                     |
+| T13 | Justification with limits                      | ID: word 80/100/133 %, letter ±, glyph scaling 97–103 %; Thai: stretch phrase spaces first                                 | P     | Justified lines are flush within 0.001 px; Latin word spaces stay within [min, max] or `HJ_SPACING_VIOLATION` is reported with its line; Thai stretches spaces first, uses inter-cluster spacing only when spaces are insufficient, never inside a cluster, and ignores ZWSP; last-line modes left, center, right and all                                                                                                                                                                                       |
+| T14 | Hyphenation (en-US first)                      | ID/AI hyphenation settings; TeX Liang patterns                                                                             | P     | Pinned en-US patterns reproduce the TeX reference hyphenation of the pattern package's test words (100 %); limits enforced (word ≥ 5, ≥ 2 before, ≥ 3 after by default; ≤ 2 consecutive hyphenated lines; capitalized and last-word switches); SHY honoured; Thai never hyphenated                                                                                                                                                                                                                              |
+| T15 | Widows, orphans, runts and keeps               | ID Keep Options; Typst costs                                                                                               | P     | `keepTogether` honoured in 100 % of cases; runt cost removes single-word final lines whenever an alternative exists; across frames (M8), widow and orphan minimums are honoured or reported with locators                                                                                                                                                                                                                                                                                                       |
+| T16 | Protrusion and hanging punctuation             | ID optical margin alignment; AI Roman Hanging Punctuation; FG hanging quotes and lists; TeX protrusion                     | P     | With protrusion on, each glyph listed in the pinned table hangs by table value × size exactly; on fixture columns the ink-edge deviation between lines starting with “ ' - T A V and plain letters is ≤ 0.5 % of the font size; off by default                                                                                                                                                                                                                                                                  |
+| T17 | Glyph scaling in justification                 | ID Glyph Scaling (advised ±3 %); TeX font expansion                                                                        | G     | Off by default; when on, horizontal outline scale stays within [min, max] (default 98–102 %), is recorded per line in evidence, and is never applied to Thai unless a separate switch is on                                                                                                                                                                                                                                                                                                                     |
+| T18 | Paragraph and character styles                 | ID paragraph/character styles with Based On; FG text styles                                                                | P     | Resolution is a pure function of data; `basedOn` cycles are rejected; depth ≤ 8; a table test covers every inherited property; resolved styles appear in render evidence                                                                                                                                                                                                                                                                                                                                        |
+| T19 | Pattern styles                                 | ID GREP and nested styles                                                                                                  | G     | Closed pattern kinds only (literal phrase, number + unit, first N words, first line, digits run); no regex; each kind has fixtures and is bounded in count and length                                                                                                                                                                                                                                                                                                                                           |
+| T20 | Tabs, lists, indents, spacing                  | ID tabs with leaders; AI/FG lists; FG hanging lists                                                                        | P     | Decimal tabs align decimal separators within 0.01 px; hanging list text aligns with the frame edge; space before and after collapse per documented rule                                                                                                                                                                                                                                                                                                                                                         |
+| T21 | Drop caps and initials                         | ID drop caps (N lines, M characters)                                                                                       | P     | An N-line drop cap's cap-height top aligns with line 1 cap height and its baseline with line N's baseline, both within 0.5 px                                                                                                                                                                                                                                                                                                                                                                                   |
+| T22 | Vertical metrics, leading trim, first baseline | ID First Baseline Offset; FG vertical trim; Typst top/bottom edge                                                          | P     | First-baseline modes (ascent, cap height, x-height, fixed) place the baseline as specified within 0.01 px; cap-height trim leaves the box top within 0.5 px of measured cap-height ink; Thai uses script-specific trim edges                                                                                                                                                                                                                                                                                    |
+| T23 | Baseline grid                                  | ID Align to Baseline Grid, first line only                                                                                 | P     | With the grid on, every baseline is an integer multiple of the grid increment from the frame origin; Thai lines with larger leading snap to the next grid line                                                                                                                                                                                                                                                                                                                                                  |
+| T24 | Columns, threaded frames, span/split           | ID frames, threading, Span/Split Columns, vertical justification                                                           | P     | Text concatenated across frames equals the source with no loss or duplication; balanced columns differ by ≤ 1 line; spanning paragraphs balance the text before them                                                                                                                                                                                                                                                                                                                                            |
+| T25 | Text wrap around shapes and images             | ID text wrap (bounding box, object shape, alpha)                                                                           | P     | No glyph ink pixel falls inside the exclusion shape plus offset (raster check at 2×); the composer receives per-line measures                                                                                                                                                                                                                                                                                                                                                                                   |
+| T26 | Text on a path                                 | ID/AI Type on a Path                                                                                                       | P     | Glyph origins lie on the path within 0.01 px and rotate to its tangent; overflow is reported                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| T27 | Font identity and provenance                   | ID packages fonts with documents; Glyphkiln hashes faces                                                                   | P     | The manifest records the file hash, named instance or axis coordinates, features, the fallback stack used, and the hashes of segmentation data and hyphenation patterns; fingerprints change when any of them changes                                                                                                                                                                                                                                                                                           |
+| T28 | Selectable, searchable, accessible output      | ID tagged PDF; WCAG 1.4.5 prefers real text                                                                                | P     | The SVG text companion places each grapheme cluster at its glyph origin (±0.01 px) with `xml:lang`; with PDF (C6/D-4), pinned `pdftotext` extraction equals the source text in reading order for 100 % of fixtures, including Thai and ligatures                                                                                                                                                                                                                                                                |
+| T29 | Diagnostics                                    | ID highlights H&J, keep and substitution violations                                                                        | G     | Every H&J, keep, substitution and missing-cluster event is a `QualityIssue` with layer, line and range locators; no silent fallback                                                                                                                                                                                                                                                                                                                                                                             |
+| T30 | Bounded resources                              | — (Glyphkiln rule)                                                                                                         | G     | Shaping calls per paragraph ≤ k × break units (no re-shaping of whole candidate lines); hard caps on paragraph length, styles, stacks and active nodes, each with a stable error                                                                                                                                                                                                                                                                                                                                |
+| T31 | Colour fonts                                   | ID/FG show COLR and SVG fonts                                                                                              | X now | Later option: COLRv0/v1 to SVG paths and gradients with byte-exact baselines; until then `COLOR_GLYPH_UNSUPPORTED` stays                                                                                                                                                                                                                                                                                                                                                                                        |
+| T32 | Bidi and vertical text                         | ID World-Ready/Japanese composers                                                                                          | X now | Architecture only: itemizer and shaper carry direction and vertical slots; rejection diagnostics stay until D-2 is triggered                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ### 2.2 Levels
 
-- **L1 Correct text:** T01, T05, T08, T09, T10, T27, T29 and T30. Nothing visibly
+- **L1 Correct text:** T01, T05, T08, T09, T10, T27 and T29. Nothing visibly
   wrong in any script Core accepts.
-- **L2 Professional paragraph:** L1 plus T02–T04, T06, T07 and T11–T17. Paragraph
-  quality on par with InDesign's composition settings.
+- **L2 Professional paragraph:** L1 plus T02–T04, T06, T07, T11–T17 and T30.
+  Paragraph quality on par with InDesign's composition settings.
 - **L3 Professional layout:** L2 plus T18–T26 and T28.
 
 ### 2.3 Reference comparison (final gate)
@@ -121,19 +124,20 @@ Core is no more than 10 % worse than InDesign on each of mean absolute adjustmen
 ratio, hyphen count, runts and rag deviation (Thai: zero in-cluster breaks), and
 (b) a blind panel prefers or ties Core in ≥ 50 % of pairs. Identical line breaks
 are **not** a goal: InDesign's composer is proprietary. This gate needs the
-designer budget from owner decision D2.
+designer budget from [owner decision D2](open-work-plan.md#2-decisions-needed-from-the-owner)
+(not track item D-2).
 
 ## 3. Current state
 
 ### 3.1 Measured defects (4 November 2026 probes, fontkit 2.0.4, Node 24.16)
 
-| Defect                                                                                                              | Where                                                                                                                                               | Effect                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Defect                                                                                                              | Where                                                                                                                                               | Effect                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | One script per line: `face.layout(line)` without script; fontkit `Script.forString` returns the first strong script | [`fonts/index.ts:68`](../../packages/glyphkiln-core/src/fonts/index.ts#L68), [`:106`](../../packages/glyphkiln-core/src/fonts/index.ts#L106)        | For `"AI ที่ป้ญู"` the run is `latn`: `uni0E48.small`, `uni0E49.narrow` and `uni0E0D.less` are not chosen, and marks fall back to cruder offsets. Thai-only lines are correct |
-| Tracking after every glyph, including zero-advance marks; width counts `glyphs.length − 1` gaps                     | [`fonts/index.ts:69-71`](../../packages/glyphkiln-core/src/fonts/index.ts#L69-L71), [`:218`](../../packages/glyphkiln-core/src/fonts/index.ts#L218) | Nonzero tracking moves Thai marks right of their bases and over-measures Thai lines (code reading, consistent with the glyph list)                                            |
-| NBSP becomes a break: `/\s+/g` folds U+00A0 into a space                                                            | [`segmentation.ts:122-124`](../../packages/glyphkiln-core/src/typography/segmentation.ts#L122-L124)                                                 | `100 km` can split; ZWSP and WJ are not honoured as break controls                                                                                                            |
+| Tracking after every glyph, including zero-advance marks; width counts `glyphs.length − 1` gaps                     | [`fonts/index.ts:69-71`](../../packages/glyphkiln-core/src/fonts/index.ts#L69-L71), [`:218`](../../packages/glyphkiln-core/src/fonts/index.ts#L218) | Nonzero tracking moves Thai marks right of their bases and over-measures Thai lines (code reading, consistent with the glyph list)                                        |
+| NBSP becomes a break: `/\s+/g` folds U+00A0 into a space                                                            | [`segmentation.ts:122-124`](../../packages/glyphkiln-core/src/typography/segmentation.ts#L122-L124)                                                 | `100 km` can split; ZWSP and WJ are not honoured as break controls                                                                                                        |
 | BudouX-th 0.7.0 boundaries inside syllables                                                                         | [`segmentation.ts:88-120`](../../packages/glyphkiln-core/src/typography/segmentation.ts#L88-L120)                                                   | กรุงเทพมหานคร → กรุงเทพม \| หาน \| คร. A dictionary (host ICU 78.3, research only) got it right but broke โปรโมชั่น, so neither alone is sufficient                           |
-| No Thai line-edge or number–unit rules                                                                              | [`segmentation.ts:126-146`](../../packages/glyphkiln-core/src/typography/segmentation.ts#L126-L146)                                                 | Static Ads T04: `ๆ` can start a line; `499 \| บาท` can split                                                                                                                  |
+| No Thai line-edge or number–unit rules                                                                              | [`segmentation.ts:126-146`](../../packages/glyphkiln-core/src/typography/segmentation.ts#L126-L146)                                                 | Static Ads T04: `ๆ` can start a line; `499 \| บาท` can split                                                                                                              |
 
 ### 3.2 Capability state
 
@@ -192,10 +196,18 @@ performance and byte-stability evidence.
 
 ## 5. Milestones
 
-Dependency order:
-`M0 → M1 → (M2) → M3 → M4 → M5, M6 → M7 → M8 → M9 → M10`.
-M3 may start after M0 in parallel with M1, since segmentation and the font model
-touch different files.
+Dependencies:
+
+- M1 and M3 depend on M0 and may run in parallel, since the font model and
+  segmentation touch different files.
+- M2 depends only on ADR 0019 at the end of M0. If the ADR picks HarfBuzz, M1 is
+  built on it and M2 shrinks to legacy retention, landing with or after M1.
+- M4 depends on M1 and M3; M5 and M6 depend on M4 and may run in parallel.
+- M7 depends on M5 and M6, M8 on M7, M9 on M8, and M10 on all of them.
+
+Every P row has an owning exit gate. T29 is cross-cutting: from M0 on, each
+milestone's exit gate includes T29 for the issue codes that milestone adds, and
+M0's harness checks that every listed event yields a located `QualityIssue`.
 
 ### M0 — Harness, shaper interface and one text path (no pixel change)
 
@@ -207,7 +219,9 @@ touch different files.
   punctuation edges, emphasis runs, and the probe and Static Ads T04 regressions.
   (4) Metric tooling: adjustment ratios, runts, hyphens, rag deviation, Thai
   in-cluster breaks, mark offset invariance, cross-script x-height delta.
-  (5) Development-only oracles: `hb-shape` through harfbuzzjs, `LineBreakTest.txt`
+  (5) Development-only oracles: the `hb-shape` CLI built from the pinned HarfBuzz
+  commit, separately from any harfbuzzjs package the runtime may adopt;
+  `LineBreakTest.txt`
   and an offline instancer report. (6) A HarfBuzz spike behind the interface,
   ending in ADR 0019.
 - **Exit gate.** All existing SVG/PNG baselines, examples and fixtures are
@@ -246,7 +260,8 @@ The required starting point.
 - **M1a — Axes and optical size.** Design schema 1.8.0 adds a closed `axes` map
   (registered `wght`, `wdth`, `opsz`, `slnt`, `ital`, plus custom axes present in
   the font's `fvar`), `namedInstance`, and `opticalSizing: auto | none` with an
-  optional explicit `opsz`. Brand typography roles gain the same fields. Policy
+  optional explicit `opsz`. Brand typography roles gain the same fields. B2's
+  closed OpenType feature set widens to T02's list. Policy
   `optical-size-auto@1.0.0` sets `opsz` to 0.75 × `s`, clamped to the axis range,
   where `s` is the type size in px at B2's 1080 px short-side reference (CSS
   96 px = 72 pt). The owner must confirm this mapping (§10, Q6). Policy
@@ -254,9 +269,11 @@ The required starting point.
 - **M1b — Script runs and cluster tracking.** Policy `script-runs@1.0.0` (Unicode
   17; Common and Inherited attach to the preceding run, else the following one)
   shapes each run with its script tag. Policy `cluster-tracking@1.0.0` adds
-  tracking between grapheme clusters, not at line ends, splits sara am around its
-  nikhahit, and turns optional ligatures off under tracking. Both are opt-in
-  through new template versions (§10, Q1).
+  tracking between typographic character units (grapheme clusters, with a cluster
+  ending in sara am counted as two units, as in T08), not at line ends, so the gap
+  falls between the nikhahit and sara aa, and turns optional ligatures off under
+  tracking. Both are opt-in through new template versions: the recommended
+  answer to §10 Q1, provisional until the owner decides.
 - **M1c — Fallback and composite fonts.** Roles and Scene text accept an ordered
   font stack plus optional per-script faces with per-pair `scale` and
   `baselineShift`, either explicit or `auto` from measured metrics (policy
@@ -264,7 +281,10 @@ The required starting point.
   Diagnostics name the stack tried. Scene schema 1.1.0 gains the same stack.
 - **Depends on.** M0; B2's remaining task of bundling the approved fonts (not
   duplicated here).
-- **Exit gate.** T01, T03, T04, T05, T06, T08 and T27 pass. Pre-1.8.0 documents
+- **Exit gate.** T01 (in the form ADR 0019's shaper selects), T02 (same form),
+  T03, T04, T05, T06, T08 and T27 pass. If the ADR keeps fontkit, the
+  allowlisted T01 and T02 differences carry to M2 or to the known limitations;
+  M1 does not wait for a shaper switch. Pre-1.8.0 documents
   and Scene 1.0.0 are byte-identical. The approved Thai–Latin pairings render
   brief A of the benchmark set and the Kilnform quote without findings, and a
   reviewer inspects the new baselines.
@@ -300,7 +320,8 @@ The required starting point.
       large enough to read on a phone (x-height ≥ 5.5 px at 360 px; brief A
       also at its 400 px view). One finding is accepted for review: the
       Source Serif 4 attribution at 5.38 px.
-    - Baselines exist for every approved family at three sizes.
+    - Baselines exist for every approved family at three sizes, at 400 roman
+      and, for the nine families that bundle one, 400 italic.
     - The reviewer step is open: see the
       [review sheet](../research/typography-m1-baselines/README.md).
   - **Metrics.** [Before/after](../research/typography-m1-metrics/README.md):
@@ -319,10 +340,15 @@ The required starting point.
   shrinks to legacy retention.
 - **Exit gate.** On the differential corpus, glyph IDs match the fontkit path
   wherever fontkit was correct, and the known fontkit defects are fixed. Bytes
-  are identical across Linux and macOS and Node 22/24. Cold start and per-render
-  cost stay within budgets set in the ADR.
+  are identical across Linux and macOS and Node 22/24. ADR 0019 records numeric
+  budgets for cold start, per-render time and package size. Package size is a
+  hard gate; timings are reported against their budgets on a pinned runner
+  class, and a breach needs an owner decision, not a retry.
 - **Version owners.** Renderer; typography policy (shaper identity); manifest
   records the shaper.
+- **Tests.** Differential corpus (fontkit against HarfBuzz) with a reviewed
+  allowlist; cross-platform byte tests on Linux and macOS, Node 22 and 24;
+  shaper identity in every new manifest; budget report.
 - **Progress (5 November 2026, branch `claude/typography-m2`, draft PR).**
   M2 shrank to legacy retention, as foreseen above. See
   [Typography M2](../typography-m2.md).
@@ -357,12 +383,14 @@ The required starting point.
   keeps NBSP, NNBSP, ZWSP, WJ and SHY. Tailorings: Thai through the segmenter;
   number + unit and currency glue; Thai line edges (ๆ, ฯ, quotes, `%`). The hybrid
   Thai segmenter (`thai-segmentation-hybrid@1.0.0`) adds a bounded document or
-  brand `lexicon` (schema 1.8.x). `keepTogether` gains `preferBreakAfter` phrases
-  (DQ W3 "semantic line breaks").
+  brand `lexicon` (schema 1.8.0 if still unreleased when M3 lands, else the next
+  minor version). `keepTogether` gains `preferBreakAfter` phrases (DQ W3
+  "semantic line breaks").
 - **Exit gate.** T09 and T10 pass, including the G-TH gold set (§10, Q3). Existing
   policies are unchanged.
 - **Version owners.** Typography policy (segmentation and opportunities, with data
-  hashes); schema (lexicon, preferred breaks); renderer, when a template opts in.
+  hashes); schema (lexicon, preferred breaks); renderer (opt-in pixels count;
+  §7 rule).
 - **Tests.** `LineBreakTest.txt`; G-TH line-breaking at 5 widths; probe
   regressions; Static Ads T04.
 
@@ -391,6 +419,9 @@ The required starting point.
 - **Exit gate.** T14.
 - **Version owners.** Typography policy (patterns and limits); schema (`lang`,
   hyphenation settings); renderer.
+- **Tests.** The pattern package's test words; limit and SHY fixtures; Thai
+  never hyphenated; pattern hash in the fingerprint; C-PARA hyphen and runt
+  metrics.
 
 ### M6 — Microtypography and run-aware shaping
 
@@ -400,6 +431,8 @@ The required starting point.
   face change (`emphasis-runs@2.0.0`; B2's `1.0.0` stays exact).
 - **Exit gate.** T07, T16 and T17.
 - **Version owners.** Typography policy; renderer; schema switches.
+- **Tests.** Protrusion table values per glyph; ink-edge deviation fixtures;
+  glyph-scale bounds in evidence; kerning across paint-only run boundaries.
 
 ### M7 — Style system and paragraph furniture
 
@@ -410,6 +443,8 @@ The required starting point.
 - **Exit gate.** T18–T23.
 - **Version owners.** Schema (styles are a substantial contract; consider a
   separate `TextStyle` sub-schema version); renderer; authoring metadata.
+- **Tests.** Style resolution table and `basedOn` cycle rejection; pattern-kind
+  fixtures and bounds; tab, list, drop-cap, trim and baseline-grid geometry.
 
 ### M8 — Text flow and shaped layout
 
@@ -420,6 +455,8 @@ The required starting point.
 - **Exit gate.** The cross-frame part of T15, T24, T25 and T26.
 - **Version owners.** Scene schema (frames, threads, wraps, paths); renderer;
   Scene manifest.
+- **Tests.** Text conservation across frames; column balance; widow and orphan
+  fixtures; raster exclusion check at 2×; path-origin and tangent fixtures.
 
 ### M9 — Output and accessibility
 
@@ -430,6 +467,8 @@ The required starting point.
 - **Exit gate.** T28 (and T31 if taken).
 - **Version owners.** Renderer (SVG serialization); manifest; the future PDF
   output contract.
+- **Tests.** Companion-text positions and `xml:lang`; with PDF, pinned
+  `pdftotext` extraction in reading order, including Thai and ligatures.
 
 ### M10 — Professional-parity qualification
 
@@ -443,7 +482,8 @@ The required starting point.
   positions, line widths and issues. Every probe failure becomes a regression
   fixture before its fix.
 - **Oracles (development only, never in the render path).** `hb-shape` at a
-  pinned HarfBuzz; `LineBreakTest.txt`; the pattern package's test words; an
+  pinned HarfBuzz commit, built separately from the runtime shaper so the oracle
+  stays independent; `LineBreakTest.txt`; the pattern package's test words; an
   offline instancer report; the G-TH gold set.
 - **Visual baselines.** Exact PNG and SVG bytes in the pinned environment for each
   new policy; reviewed images at delivered size, including 360 px previews for
@@ -458,15 +498,25 @@ The required starting point.
 
 ## 7. Version owners
 
-| Owner                            | Changes when                                                                                                                                                                           | Milestones            |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| Renderer (`RENDERER_VERSION`)    | Glyph selection, positions, outlines, SVG text serialization or raster output change for any accepted input                                                                            | M1, M2, M3–M9         |
-| Typography policy object         | Any algorithm or data table: shaper identity, script runs, tracking, fallback, opsz mapping, UAX #14 version, Thai dictionary, model and lexicon, composer costs, patterns, protrusion | M1–M6                 |
-| Design schema (`DesignDocument`) | New fields: axes, optical sizing, stacks, lexicon, preferred breaks, alignment and limits, hyphenation, `lang`, styles                                                                 | M1, M3, M4, M5, M7    |
-| Scene schema and Scene Kernel    | Font stacks, frames, threads, wraps, paths in `SceneDocument`                                                                                                                          | M1, M8                |
-| Manifest and Scene manifest      | Font identity v2, stack used, policy data hashes, shaper identity                                                                                                                      | M1, M2, M3, M5        |
-| Templates                        | Opt in to new policies through new exact versions; old versions keep their policies                                                                                                    | every pixel milestone |
-| Authoring metadata               | Publishes new fields and template versions                                                                                                                                             | M1, M3, M4, M7        |
+This table is the source of truth. A milestone's **Version owners** bullet
+summarizes it, and where the two disagree the table wins.
+
+| Owner                            | Changes when                                                                                                                                                                           | Milestones             |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Renderer (`RENDERER_VERSION`)    | Glyph selection, positions, outlines, SVG text serialization or raster output change for any input, including a new opt-in template version (rule below)                               | M1–M9                  |
+| Typography policy object         | Any algorithm or data table: shaper identity, script runs, tracking, fallback, opsz mapping, UAX #14 version, Thai dictionary, model and lexicon, composer costs, patterns, protrusion | M1–M6                  |
+| Design schema (`DesignDocument`) | New fields: axes, optical sizing, stacks, lexicon, preferred breaks, alignment and limits, hyphenation, `lang`, microtypography switches, styles                                       | M1, M3, M4, M5, M6, M7 |
+| Scene schema and Scene Kernel    | Font stacks, frames, threads, wraps, paths in `SceneDocument`                                                                                                                          | M1, M8                 |
+| Manifest and Scene manifest      | Font identity v2, stack used, policy data hashes, shaper identity, text-layer identity                                                                                                 | M1, M2, M3, M5, M9     |
+| Templates                        | Opt in to new policies through new exact versions; old versions keep their policies                                                                                                    | every pixel milestone  |
+| Authoring metadata               | Publishes new fields and template versions                                                                                                                                             | M1, M3, M4, M7         |
+
+**Renderer rule.** A milestone that adds new pixels for any input, opt-in or
+not, bumps the renderer in the release that ships it; several milestones in one
+unreleased version share one bump. Renders of existing exact versions stay
+byte-identical and keep the renderer and manifest identity they already record,
+so the render path, not the package, chooses the recorded identity. No milestone
+repoints an existing exact version to new pixels (AGENTS.md).
 
 ## 8. Integration with the open-work plan
 
@@ -476,8 +526,9 @@ The required starting point.
   B2's closed feature set. M6 introduces `emphasis-runs@2.0.0` because B2 shapes
   each run separately, which loses kerning and contextual shaping across a run
   boundary. When `opsz` is automatic, B2's tracking curve must be re-derived
-  (`size-setting@2.0.0`) so spacing is not corrected twice. B2's `italic` emphasis
-  on Thai should give an advisory, because Thai inline emphasis is bold.
+  (`size-setting@2.0.0`) so spacing is not corrected twice. Whether B2's `italic`
+  emphasis on Thai gives an advisory or is refused is open (§10, Q8); Thai inline
+  emphasis is conventionally bold.
 - **B3 (composition engine).** B3 measures text through M0's single `layoutText`
   API and M4's composer (candidate line sets, measured blocks) and does not grow
   its own measurement. M8's text wrap reuses B3's cutout masks and subject
@@ -486,7 +537,8 @@ The required starting point.
 - **D-2 (Arabic, CJK).** M0's unified layout path is the "unifying the typography
   layout path" prerequisite D-2 names. M1's itemizer and the shaper interface
   reserve direction and vertical slots. Bidi, RTL and CJK composition stay in D-2,
-  triggered by owner decision D8.
+  triggered by
+  [owner decision D8](open-work-plan.md#2-decisions-needed-from-the-owner).
 - **D-6 (hyphenation, fallback stacks, more script models).** This plan schedules
   D-6: fallback stacks in M1c, script models in M3 (Thai now; Lao, Khmer and
   Myanmar through the same lattice when a brief needs them), and hyphenation in
@@ -520,13 +572,17 @@ The required starting point.
 
 1. **Pixel policy for the two correctness fixes.** Gate per-run shaping and
    cluster tracking behind new template versions, as B2 does for its features, or
-   correct every render under a renderer bump? Recommended: new template versions
-   now, plus a documented advisory on old versions that use tracking with Thai.
+   correct every render under a renderer bump? The second option repoints existing
+   exact versions to new pixels, which the §7 renderer rule forbids, so it would
+   need an explicit exception. Recommended: new template versions now, plus a
+   documented advisory on old versions that use tracking with Thai.
 2. **HarfBuzz adoption.** Is about 1.3 MB of wasm and a renderer identity change
    acceptable if ADR 0019's evidence supports it? **Answered 4 November
    2026:** yes. The owner accepted
-   [ADR 0019](../adr/0019-harfbuzz-shaper-qualification.md); the measured
-   runtime cost is about 530 KB of wasm and JS.
+   [ADR 0019](../adr/0019-harfbuzz-shaper-qualification.md), including its
+   measured runtime cost of about 530 KB of wasm and JS. The 1.3 MB in the
+   question is the unpacked package, which also holds an unused
+   `harfbuzz-subset.wasm` (ADR 0019, Cost).
 3. **Thai gold corpus.** Which source and licence for G-TH: an existing licensed
    corpus, or annotating the workspace's own Thai campaign copy?
 4. **InDesign reference set.** Can a designer with InDesign set the 24 fixtures
@@ -549,6 +605,21 @@ The required starting point.
   Mitigation: bounded nodes, cached shaping, a documented size search order.
 - **Data licences.** Record a licence for each pattern file, dictionary and model
   before admission.
+- **Font licences.** Bundling the approved families redistributes them. Admit a
+  face only with its licence (OFL or equivalent) recorded in Core's
+  `THIRD_PARTY_LICENSES.json`, respect Reserved Font Names when instancing or
+  subsetting, and confirm that the licence allows embedding font subsets in PDF
+  before M9.
+- **Bundle size.** Fonts, harfbuzzjs (about 1.3 MB), the Thai dictionary and
+  model, Unicode tables and hyphenation patterns all grow Core's package. Record
+  `pack:core:dry-run` packed and unpacked sizes at each milestone gate, set a
+  budget in ADR 0019, and decide before M1 whether fonts ship in Core's tarball
+  or in a separate package. Keep the App's client bundle free of shaper and data
+  tables unless a browser helper needs them.
+- **No fetching.** Wasm modules, fonts and data tables load only from package
+  bytes, verified by hash; nothing is fetched at install or render time
+  (AGENTS.md). A test asserts that the render path makes no network or file
+  access outside the package.
 - **Wasm determinism** is a strong expectation, not yet a measurement. Test it on
   every platform before switching.
 

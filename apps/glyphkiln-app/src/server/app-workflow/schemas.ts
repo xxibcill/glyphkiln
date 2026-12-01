@@ -5,6 +5,8 @@ import {
   CAROUSEL_SEQUENCE_LIMITS,
   DELIVERY_PROFILE_IDS,
   FORMAT_IDS,
+  STATIC_AD_FORMATS,
+  STATIC_AD_TEMPLATE_IDS,
   createCarouselSequenceKey,
 } from "@glyphkiln/core";
 import { BrandSnapshotSchema, LayerSchema, TEMPLATE_IDS } from "@glyphkiln/core/schema";
@@ -39,7 +41,7 @@ const uniqueIdentifiers = (maximum: number) =>
     .array(identifier)
     .max(maximum)
     .refine((values) => new Set(values).size === values.length, {
-      message: "Resource identifiers must be unique.",
+      error: "Resource identifiers must be unique.",
     });
 const carouselSourceNote = z
   .object({
@@ -213,7 +215,7 @@ const CreateCampaignDirectionSchema = z
       .array(z.enum(AUTHORING_LOCK_IDS))
       .max(AUTHORING_LOCK_IDS.length)
       .refine((values) => new Set(values).size === values.length, {
-        message: "Authoring locks must be unique.",
+        error: "Authoring locks must be unique.",
       }),
   })
   .strict();
@@ -364,20 +366,8 @@ const CreateStaticAdCampaignSchema = z
     drafts: z
       .array(
         ManualDraftSchema.extend({
-          templateId: z.enum([
-            "product-announcement",
-            "benefit-proof",
-            "testimonial-evidence",
-            "comparison",
-            "problem-solution",
-            "offer-urgency",
-          ]),
-          format: z.enum([
-            "instagram-square",
-            "instagram-portrait",
-            "instagram-story",
-            "linkedin-landscape",
-          ]),
+          templateId: z.enum(STATIC_AD_TEMPLATE_IDS),
+          format: z.enum(STATIC_AD_FORMATS),
         }),
       )
       .min(1)
@@ -456,6 +446,11 @@ export const AppQuerySchema = z.discriminatedUnion("type", [
       directionId: identifier,
       canvasKey: identifier,
       templateId: z.enum(TEMPLATE_IDS),
+      templateVersion: z
+        .string()
+        .max(32)
+        .regex(/^\d+\.\d+\.\d+$/u)
+        .optional(),
       format: z.enum(FORMAT_IDS),
       compositionVariantId: z.enum(CAMPAIGN_COMPOSITION_VARIANT_IDS),
     })

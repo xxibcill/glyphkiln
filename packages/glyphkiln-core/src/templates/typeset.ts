@@ -1,4 +1,5 @@
 import type { Bounds, QualityIssue } from "../domain/types.js";
+import { fontReferenceKey } from "../fonts/key.js";
 import { contrastIssue, safeAreaIssue } from "../layout/index.js";
 import type {
   BrandColorRoleSet,
@@ -21,7 +22,11 @@ import { sizeSetting, type SizeSettingRole } from "../typography/size-setting.js
 import { createTypesetter } from "../typography/engine.js";
 import type { FontModel } from "../typography/font-model.js";
 import type { M1Typesetter } from "../typography/typesetter.js";
-import { accentCoverage, type AccentShape } from "./accent-budget.js";
+import {
+  COLOR_ROLE_POLICY_VERSION,
+  accentCoverage,
+  type AccentShape,
+} from "./accent-budget.js";
 import type { TemplateCanvas, TextLayer } from "./shared.js";
 import type { TemplateRenderContext } from "./types.js";
 
@@ -31,7 +36,7 @@ import type { TemplateRenderContext } from "./types.js";
  * those versions pins: size-setting@1.0.0, opentype-settings@1.0.0,
  * emphasis-runs@1.0.0, color-roles@1.0.0 and accent-coverage-grid@1.0.0.
  */
-export const COLOR_ROLE_POLICY_VERSION = "color-roles@1.0.0" as const;
+export { COLOR_ROLE_POLICY_VERSION };
 export const DEFAULT_ACCENT_AREA_BUDGET = 0.08;
 
 export type ResolvedColorRoles = BrandColorRoleSet & {
@@ -108,6 +113,22 @@ type Prepared = {
   fitted: FittedText;
 };
 
+export function resolveTypesetFace(
+  context: TemplateRenderContext,
+  layer: TextLayer,
+  options: TypesetOptions,
+  roleFamily?: string,
+): Pick<Prepared, "family" | "weight"> {
+  return {
+    family:
+      layer.fontFamily ??
+      options.family ??
+      roleFamily ??
+      context.document.brand.typography.headlineFamily,
+    weight: layer.fontWeight ?? options.weight,
+  };
+}
+
 function prepare(
   context: TemplateRenderContext,
   canvas: TemplateCanvas,
@@ -118,12 +139,7 @@ function prepare(
 ): Prepared {
   const role =
     context.typography === "m1" ? fontRoleModel(context, options) : undefined;
-  const family =
-    layer.fontFamily ??
-    options.family ??
-    role?.family ??
-    context.document.brand.typography.headlineFamily;
-  const weight = layer.fontWeight ?? options.weight;
+  const { family, weight } = resolveTypesetFace(context, layer, options, role?.family);
   const issues: QualityIssue[] = [];
   const layerOpenType = "openType" in layer ? layer.openType : undefined;
   const features = resolveOpenTypeFeatures(layerOpenType, options.openTypeDefaults);
@@ -138,8 +154,8 @@ function prepare(
     });
   }
   const declared = new Set(
-    context.document.fonts.map(
-      (font) => `${font.family}\u0000${font.weight}\u0000${font.style}`,
+    context.document.fonts.map((font) =>
+      fontReferenceKey(font.family, font.weight, font.style),
     ),
   );
   const requestedSpans = "emphasis" in layer ? (layer.emphasis ?? []) : [];
@@ -148,7 +164,7 @@ function prepare(
     const face = emphasisFace(span.style, weight);
     const available =
       context.fonts.has(family, face.weight, face.style) &&
-      declared.has(`${family}\u0000${face.weight}\u0000${face.style}`);
+      declared.has(fontReferenceKey(family, face.weight, face.style));
     if (available) {
       spans.push(span);
       continue;
@@ -166,6 +182,33 @@ function prepare(
         faceStyle: face.style,
       },
     });
+  }
+  // Emphasis runs are shaped in their own faces, so each distinct face is
+  // checked for the requested features as well.
+  const checkedFaces = new Set([`${weight}\u0000normal`]);
+  for (const span of spans) {
+    const face = emphasisFace(span.style, weight);
+    const faceKey = `${face.weight}\u0000${face.style}`;
+    if (checkedFaces.has(faceKey)) continue;
+    checkedFaces.add(faceKey);
+    for (const request of requestedOpenTypeFeatures(layerOpenType)) {
+      if (context.fonts.hasFeature(family, face.weight, face.style, request.tag)) {
+        continue;
+      }
+      issues.push({
+        code: "OPENTYPE_FEATURE_UNAVAILABLE",
+        severity: "warning",
+        message: `Emphasis face "${family}" ${face.weight} ${face.style} has no "${request.tag}" feature; "${request.setting}" is not applied there.`,
+        layerId: layer.id,
+        details: {
+          family,
+          weight: face.weight,
+          style: face.style,
+          setting: request.setting,
+          tag: request.tag,
+        },
+      });
+    }
   }
   const keepTogether = [
     ...new Set([
@@ -323,6 +366,61 @@ export function addTypesetText(
   const outlines = layout.lines.map((line) => line.set!.outline);
   const emphasis: PathElement[] = [];
   if (prepared.spans.length > 0) {
+    const missingByFace = new Map<
+      string,
+      { weight: number; style: "normal" | "italic"; codePoints: Set<number> }
+    >();
+    for (const line of layout.lines) {
+      for (const run of line.set!.emphasis) {
+        const missingInRun = context.fonts.missingCodePoints(
+          run.text,
+          family,
+          run.face.weight,
+          run.face.style,
+        );
+        if (missingInRun.length === 0) continue;
+        const faceKey = `${run.face.weight}\u0000${run.face.style}`;
+        const entry = missingByFace.get(faceKey) ?? {
+          ...run.face,
+          codePoints: new Set<number>(),
+        };
+        for (const codePoint of missingInRun) entry.codePoints.add(codePoint);
+        missingByFace.set(faceKey, entry);
+      }
+    }
+    for (const face of missingByFace.values()) {
+      canvas.qualityIssues.push({
+        code: "MISSING_GLYPH",
+        severity: "error",
+        message: `Emphasis face "${family}" ${face.weight} ${face.style} does not cover all emphasized text in layer "${layer.id}".`,
+        layerId: layer.id,
+        details: {
+          fontWeight: face.weight,
+          fontStyle: face.style,
+          codePoints: [...face.codePoints]
+            .sort((left, right) => left - right)
+            .map(
+              (codePoint) =>
+                `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`,
+            ),
+        },
+      });
+    }
+    const drawn = new Set(
+      layout.lines.flatMap((line) =>
+        line.set!.emphasis.map((run) => normalizePhrase(run.text)),
+      ),
+    );
+    for (const span of prepared.spans) {
+      if (drawn.has(normalizePhrase(span.phrase))) continue;
+      canvas.qualityIssues.push({
+        code: "TEXT_EMPHASIS_PHRASE_UNMATCHED",
+        severity: "warning",
+        message: `Emphasis phrase "${span.phrase}" was not drawn in layer "${layer.id}".`,
+        layerId: layer.id,
+        details: { phrase: span.phrase, style: span.style },
+      });
+    }
     const checkedColors = new Set<string>();
     for (const [lineIndex, line] of layout.lines.entries()) {
       for (const [runIndex, run] of line.set!.emphasis.entries()) {
@@ -415,7 +513,9 @@ export function typesetWithoutOrphan(
     const next = fitted.fontSize - 1;
     if (next < floor) return options;
     current = { ...options, preferredFontSize: next };
-    fitted = measureTypesetText(context, canvas, layer, box, current);
+    const smaller = measureTypesetText(context, canvas, layer, box, current);
+    if (smaller.fontSize >= fitted.fontSize) return options;
+    fitted = smaller;
   }
   return current;
 }

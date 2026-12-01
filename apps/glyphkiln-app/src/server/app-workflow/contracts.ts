@@ -249,6 +249,8 @@ export type AppQuery =
       directionId: string;
       canvasKey: string;
       templateId: TemplateId;
+      /** Exact template version; defaults to the family's current member. */
+      templateVersion?: string;
       format: FormatId;
       compositionVariantId: CampaignCompositionVariantId;
     }
@@ -871,6 +873,7 @@ export type AppFailureCode =
   | "INVALID_BRAND_SNAPSHOT"
   | "INVALID_DESIGN_DOCUMENT"
   | "INVALID_CAMPAIGN_CANVAS"
+  | "CAMPAIGN_NO_APPROVED_PROOFS"
   | "CAMPAIGN_LOCK_VIOLATION"
   | "CAMPAIGN_WORKFLOW_DISABLED"
   | "AI_AUTHORING_DISABLED"

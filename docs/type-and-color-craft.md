@@ -11,10 +11,12 @@ ship only in new exact template versions:
 | `statistic-card@1.3.0`     | emphasis (headline), OpenType (headline; tabular lining trend by default), size setting, color roles, accent budget, decoration with a job only |
 | `image-led-campaign@1.2.0` | emphasis (headline, subtitle), OpenType, size setting, color roles, accent budget, `subjectRegion`, local scrims                                |
 
-All three require DesignDocument `1.7.0`. Earlier versions, including
+All three require DesignDocument `1.7.0`; an older document that selects one
+fails with `TEMPLATE_SCHEMA_VERSION_UNSUPPORTED`. Earlier versions, including
 `quote-card@1.2.0`, `statistic-card@1.2.0` and `image-led-campaign@1.0.x/1.1.x`,
-keep their exact pixels. A visible layer that uses a 1.7.0 field on a version
-that does not implement it fails with the error
+keep their exact pixels. A 1.7.0 field on a version that does not implement it
+(brand `colorRoles`, or `emphasis`, `openType`, decoration `job`,
+`subjectRegion` or a local treatment on a visible layer) fails with the error
 `TEMPLATE_FEATURE_UNSUPPORTED`. The field is never silently ignored. The App
 still defaults to the earlier template versions.
 
@@ -34,8 +36,12 @@ like any other used face.
 
 - At most 8 phrases per text layer. Each phrase is unique and 1–200 characters,
   with no leading or trailing whitespace and no line break. After whitespace
-  normalization it must occur inside one paragraph of the layer's text; this
-  runtime refinement is `EMPHASIS_PHRASE_IN_TEXT`.
+  normalization it must match, with the renderer's own matcher below, inside
+  one paragraph of the layer's text. A phrase inside a word, or one that
+  overlaps an earlier or longer match, is rejected; this runtime refinement is
+  `EMPHASIS_PHRASE_IN_TEXT`. If a phrase is still not drawn (for example on a
+  line cut by the line limit), the warning `TEXT_EMPHASIS_PHRASE_UNMATCHED`
+  names it, and accent decisions use only the phrases that match.
 - Styles: `strong` (base weight + 200, at least 700, at most 900), `accent`
   (accent role), `strong-accent`, `italic` (the same weight in an italic face),
   and `muted` (text role). Each face must be declared in `fonts` and supplied.
@@ -43,9 +49,13 @@ like any other used face.
   error `TEXT_EMPHASIS_FACE_UNAVAILABLE`.
 - Emphasis phrases are kept together, so a phrase is never split across lines.
   Matching runs left to right. The earliest match wins; at the same start the
-  longer phrase wins. A phrase edge that is a Latin, Greek or Cyrillic letter or
-  a digit must not touch another such character, so "art" does not match inside
-  "start".
+  longer phrase wins. A phrase edge that is a letter, combining mark or digit
+  of a script written with spaces must not touch another such character, so
+  "art" does not match inside "start", Arabic "عالم" does not match inside
+  "بالعالم", and a decomposed "e" + U+0301 is never cut from its mark. Thai,
+  Lao, Khmer, Myanmar, Han and kana have no word edges and match anywhere.
+  Matching compares code points exactly; it does not apply Unicode
+  normalization, so write the phrase in the same form as the text.
 - Each emphasized run is set in its own face on the line's baseline, and the
   wrapper measures runs at their real widths. Kerning does not apply across a
   run boundary.
@@ -139,7 +149,37 @@ next to the product rather than on it, and darkens only where the copy is:
   are identical to the untreated photograph (tested). A CTA far from the copy
   stack gets its own scrim.
 - Global `dark-scrim` and `light-scrim` keep their 1.0.x meaning. Composited
-  contrast is checked at the local scrim's full opacity.
+  contrast for a local scrim uses the opacity the stacked layers actually
+  draw at each sample point: full strength over the copy block, less in the
+  fade, and none inside the subject. Copy that has to overlap the subject
+  (`COPY_OVER_SUBJECT`) is therefore checked against the untreated photograph.
+
+## Public API
+
+`@glyphkiln/core` exports these closed ID lists and types for 1.7.0 authoring
+and validation:
+
+- ID lists: `TEXT_EMPHASIS_STYLE_IDS`, `OPENTYPE_NUMERAL_STYLE_IDS`,
+  `BRAND_COLOR_ROLE_IDS`, `DECORATION_JOB_IDS`, `LOCAL_IMAGE_TREATMENT_IDS`.
+- Types: `TextEmphasisSpan`, `TextEmphasisStyleId`, `OpenTypeFeatureSettings`,
+  `BrandColorRoles`, `BrandColorRoleSet`, `DecorationJobId`,
+  `LocalImageTreatmentId`, `LegacyImageTreatmentId` (the 1.0.0–1.6.0
+  treatments) and `NormalizedRegion` (the shape of `subjectRegion` and
+  `quietRegion`). `ImageTreatmentId` now covers both treatment families.
+
+Template authors also see these additions:
+
+- `TemplateDefinition.capabilities` lists the 1.7.0 fields a version
+  implements.
+- `TemplateDefinition.minimumSchemaVersion` sets the oldest document schema it
+  accepts.
+- `FitTextOptions.settingAtSize` and `FittedText.setting` carry the size curve.
+- `PathElement.glyphRun` carries emphasis-run font provenance. It never
+  serializes.
+
+`DesignDocument` is a union of eight schema versions. TypeScript can report
+"union type that is too complex" (TS2590) when code pushes into
+`document.layers`; cast it to `DesignLayer[]` first.
 
 ## Known limits
 

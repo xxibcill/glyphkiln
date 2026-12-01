@@ -4,6 +4,10 @@ import { hashCanonical } from "../cache/canonical.js";
 import { DESIGN_DOCUMENT_VERSION } from "../domain/types.js";
 import { FORMAT_IDS } from "../formats/index.js";
 import {
+  matchedEmphasisIndexes,
+  normalizeEmphasisText,
+} from "../typography/emphasis-match.js";
+import {
   assertDesignInputResources,
   getDesignInputResourceProblems,
   RENDER_RESOURCE_LIMITS,
@@ -33,10 +37,10 @@ export const QuietRegionSchema = z
   })
   .strict()
   .refine((region) => region.x + region.width <= 1, {
-    message: "Quiet region must fit horizontally inside the canvas.",
+    error: "Quiet region must fit horizontally inside the canvas.",
   })
   .refine((region) => region.y + region.height <= 1, {
-    message: "Quiet region must fit vertically inside the canvas.",
+    error: "Quiet region must fit vertically inside the canvas.",
   });
 
 const safeAreaSchema = z
@@ -104,12 +108,12 @@ export const FONT_AXIS_TAG_PATTERN = /^(?:wght|wdth|opsz|slnt|ital|[A-Z][A-Z0-9]
 export const FontAxesSchema = z
   .record(
     z.string().regex(FONT_AXIS_TAG_PATTERN, {
-      message: "Axis tags are wght, wdth, opsz, slnt, ital or a custom uppercase tag.",
+      error: "Axis tags are wght, wdth, opsz, slnt, ital or a custom uppercase tag.",
     }),
     z.number().min(-1000).max(1000),
   )
   .refine((axes) => Object.keys(axes).length <= 8, {
-    message: "At most eight axes may be set.",
+    error: "At most eight axes may be set.",
   });
 
 const fontVariationFields = {
@@ -256,17 +260,17 @@ const keepTogetherPhrase = z
   .min(1)
   .max(200)
   .refine((phrase) => phrase.trim() === phrase, {
-    message: "Keep-together phrases must not have leading or trailing whitespace.",
+    error: "Keep-together phrases must not have leading or trailing whitespace.",
   })
   .refine((phrase) => !/[\r\n]/.test(phrase), {
-    message: "Keep-together phrases cannot cross an explicit line break.",
+    error: "Keep-together phrases cannot cross an explicit line break.",
   });
 
 const keepTogetherPhrases = z
   .array(keepTogetherPhrase)
   .max(20)
   .refine((phrases) => new Set(phrases).size === phrases.length, {
-    message: "Keep-together phrases must be unique.",
+    error: "Keep-together phrases must be unique.",
   });
 
 function textLayerFields<T extends string>(type: T) {
@@ -316,9 +320,12 @@ const emphasisSpans = z
   )
   .min(1)
   .max(8)
-  .refine((spans) => new Set(spans.map((span) => span.phrase)).size === spans.length, {
-    message: "Emphasis phrases must be unique.",
-  });
+  .refine(
+    (spans) =>
+      new Set(spans.map((span) => normalizeEmphasisText(span.phrase))).size ===
+      spans.length,
+    { error: "Emphasis phrases must be unique." },
+  );
 
 /** Closed numeral styles for explicit OpenType control (1.7.0). */
 export const OPENTYPE_NUMERAL_STYLE_IDS = [
@@ -600,8 +607,10 @@ const problemSolutionLayerSchema = z
   .object({
     ...layerBase,
     type: z.literal("problem-solution"),
+    problemLabel: proofText(40).optional(),
     problemTitle: proofText(80),
     problem: proofText(180),
+    solutionLabel: proofText(40).optional(),
     solutionTitle: proofText(80),
     solution: proofText(180),
   })
@@ -861,10 +870,7 @@ export const DesignDocumentSchema = z
     checkEmphasisPhrases(document.layers, context);
   });
 
-/** Normalize whitespace exactly as the line wrapper does before matching. */
-export function normalizeEmphasisText(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
+export { normalizeEmphasisText };
 
 function checkEmphasisPhrases(
   layers: readonly object[],
@@ -874,13 +880,17 @@ function checkEmphasisPhrases(
     if (!("emphasis" in layer) || !("text" in layer)) continue;
     const spans = layer.emphasis as { phrase: string }[] | undefined;
     if (spans === undefined) continue;
-    const paragraphs = String(layer.text).split(/\r?\n/).map(normalizeEmphasisText);
+    // The renderer's own matcher: whole words, earliest and longest first,
+    // never overlapping. A phrase it cannot place is rejected here.
+    const matched = matchedEmphasisIndexes(
+      String(layer.text),
+      spans.map((span) => span.phrase),
+    );
     for (const [spanIndex, span] of spans.entries()) {
-      const phrase = normalizeEmphasisText(span.phrase);
-      if (paragraphs.some((paragraph) => paragraph.includes(phrase))) continue;
+      if (matched.has(spanIndex)) continue;
       context.addIssue({
         code: "custom",
-        message: `Emphasis phrase "${span.phrase}" does not occur in the layer text.`,
+        message: `Emphasis phrase "${span.phrase}" does not occur as whole words in the layer text, or overlaps an earlier match.`,
         path: ["layers", index, "emphasis", spanIndex, "phrase"],
       });
     }
