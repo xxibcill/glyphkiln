@@ -24,11 +24,17 @@ import {
   measureTypesetText,
   typesetWithoutOrphan,
   resolveColorRoles,
+  resolveTypesetFace,
   type ResolvedColorRoles,
   type TypesetOptions,
 } from "./typeset.js";
 import { layoutText } from "../typography/layout-text.js";
-import type { TemplateDefinition, TemplateRenderContext } from "./types.js";
+import { matchedEmphasisSpans } from "../typography/rich-text.js";
+import {
+  usesM1Engine,
+  type TemplateDefinition,
+  type TemplateRenderContext,
+} from "./types.js";
 
 /**
  * Editorial fill compositions with B2 type and color craft (1.3.0). Same
@@ -88,10 +94,11 @@ function rolesCanvas(context: TemplateRenderContext): {
   };
 }
 
+/** Whether an accent emphasis phrase actually matches the layer text. */
 function hasAccentEmphasis(layer: TextLayer): boolean {
   return (
     "emphasis" in layer &&
-    (layer.emphasis ?? []).some(
+    matchedEmphasisSpans(layer.text, layer.emphasis ?? []).some(
       (span) => span.style === "accent" || span.style === "strong-accent",
     )
   );
@@ -131,7 +138,8 @@ function predictedCoverage(
   // Pre-M0 behaviour, kept exactly: the prediction sets the fitted lines in
   // the base face at the fitted size, without OpenType features or emphasis.
   const layout = layoutText({
-    text: fitted.lines.join(" "),
+    // Fixed sizing sets `lines`; the text is those lines, newline-separated.
+    text: fitted.lines.join("\n"),
     registry: context.fonts,
     face: {
       family:
@@ -164,7 +172,10 @@ export const quoteCardRolesTemplate: TemplateDefinition = {
   requiredLayers: ["headline", "attribution"],
   supportedLayers: ["background", "procedural-decoration", "headline", "attribution"],
   supportedFormats: COMMON_FORMATS,
+  minimumSchemaVersion: "1.7.0",
   capabilities: {
+    colorRoles: true,
+    decorationJob: true,
     textEmphasis: ["headline"],
     openTypeFeatures: ["headline", "attribution"],
   },
@@ -236,6 +247,10 @@ export const quoteCardRolesTemplate: TemplateDefinition = {
       x: inner.x,
       bottom: top + markBand - Math.min(markBand * 0.18, quoteFit.fontSize * 0.2),
       inkHeight: Math.min(markBand * 0.72, quoteFit.fontSize * 0.62),
+      // HarfBuzz typography versions pin the brand headline mark in their visual references.
+      ...(usesM1Engine(context.typography)
+        ? { family: context.document.brand.typography.headlineFamily, weight: 700 }
+        : resolveTypesetFace(context, quote, quoteOptions)),
       // Accent once: an accent emphasis phrase takes the accent from the mark.
       color: hasAccentEmphasis(quote)
         ? roles.text
@@ -279,7 +294,10 @@ export const statisticCardRolesTemplate: TemplateDefinition = {
   requiredLayers: ["statistic"],
   supportedLayers: ["background", "procedural-decoration", "headline", "statistic"],
   supportedFormats: COMMON_FORMATS,
+  minimumSchemaVersion: "1.7.0",
   capabilities: {
+    colorRoles: true,
+    decorationJob: true,
     textEmphasis: ["headline"],
     openTypeFeatures: ["headline"],
   },

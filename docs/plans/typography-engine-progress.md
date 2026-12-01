@@ -6,8 +6,7 @@ what is done, where it lives, what is verified, what the owner has decided, and
 what to do next. The plan says _what_ to build. This file says _where things
 stand_.
 
-Last updated: 21 November 2026, after rebasing M3 (head `7caf029`) onto the
-review fixes in #76.
+Last updated: 1 December 2026, for integration of the approved stack through M3.
 
 **Keep it current.** At the end of every slice or milestone, update the
 milestone table, the branch stack, the version ledger and "Next step", in the
@@ -15,23 +14,23 @@ same push as the work.
 
 ## Status at a glance
 
-| Milestone                                | Status                            | Branch / PR                            | Head      | Detail                                                                          |
-| ---------------------------------------- | --------------------------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------------- |
-| M0 Harness, `Shaper`, one text path      | Done; exit gate met               | `claude/typography-m0` / #72           | `230dc5c` | [ADR 0019](../adr/0019-harfbuzz-shaper-qualification.md) accepted               |
-| M1 Font model on HarfBuzz, bundled fonts | Done; **baselines await review**  | `claude/typography-m1` / #73           | `6af27d0` | [typography-m1.md](../typography-m1.md)                                         |
-| M2 Shaper-switch close-out               | Done; exit gate met               | `claude/typography-m2` / #75           | `1631052` | [typography-m2.md](../typography-m2.md)                                         |
-| Housekeeping, Q3 research, G-TH draft    | Done; **G-TH awaits Thai reader** | `claude/typography-housekeeping` / #76 | `3276c93` | [gold/README.md](../../packages/glyphkiln-core/tests/typography/gold/README.md) |
-| M3 Line breaking, Thai segmentation      | Done; **T10 not claimed**         | `claude/typography-m3` / #77           | `7caf029` | [typography-m3.md](../typography-m3.md)                                         |
-| M4 Paragraph composer, justification     | **Next**                          | —                                      | —         | Plan §5 M4                                                                      |
-| M5 Hyphenation                           | Not started                       | —                                      | —         | Needs Q5 for non-English languages                                              |
-| M6 Microtypography, run-aware shaping    | Not started                       | —                                      | —         |                                                                                 |
-| M7 Style system, paragraph furniture     | Not started                       | —                                      | —         |                                                                                 |
-| M8 Text flow and shaped layout           | Not started                       | —                                      | —         | Priority depends on Q7                                                          |
-| M9 Output and accessibility              | Not started                       | —                                      | —         |                                                                                 |
-| M10 Professional-parity qualification    | Not started                       | —                                      | —         | Needs Q4 (InDesign reference set)                                               |
+| Milestone                                | Status                            | Branch / PR                            | Head                                                    | Detail                                                                          |
+| ---------------------------------------- | --------------------------------- | -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| M0 Harness, `Shaper`, one text path      | Done; exit gate met               | `claude/typography-m0` / #72           | `3b377f7`                                               | [ADR 0019](../adr/0019-harfbuzz-shaper-qualification.md) accepted               |
+| M1 Font model on HarfBuzz, bundled fonts | 36 exact baselines verified       | `claude/typography-m1` / #73           | `502b424`                                               | [typography-m1.md](../typography-m1.md)                                         |
+| M2 Shaper-switch close-out               | Done; exit gate met               | `claude/typography-m2` / #75           | `b53df72`                                               | [typography-m2.md](../typography-m2.md)                                         |
+| Housekeeping, Q3 research, G-TH draft    | Done; **G-TH awaits Thai reader** | `claude/typography-housekeeping` / #76 | `2904255`                                               | [gold/README.md](../../packages/glyphkiln-core/tests/typography/gold/README.md) |
+| M3 Line breaking, Thai segmentation      | Done; **T10 not claimed**         | `claude/typography-m3` / #77           | [PR #77](https://github.com/xxibcill/glyphkiln/pull/77) | [typography-m3.md](../typography-m3.md)                                         |
+| M4 Paragraph composer, justification     | **Next**                          | —                                      | —                                                       | Plan §5 M4                                                                      |
+| M5 Hyphenation                           | Not started                       | —                                      | —                                                       | Needs Q5 for non-English languages                                              |
+| M6 Microtypography, run-aware shaping    | Not started                       | —                                      | —                                                       |                                                                                 |
+| M7 Style system, paragraph furniture     | Not started                       | —                                      | —                                                       |                                                                                 |
+| M8 Text flow and shaped layout           | Not started                       | —                                      | —                                                       | Priority depends on Q7                                                          |
+| M9 Output and accessibility              | Not started                       | —                                      | —                                                       |                                                                                 |
+| M10 Professional-parity qualification    | Not started                       | —                                      | —                                                       | Needs Q4 (InDesign reference set)                                               |
 
-Every PR above is a **draft**. Nothing is merged. Do not merge or mark a PR
-ready; the owner decides.
+The owner approved merging the typography stack in order. The branch map
+below records its development history.
 
 ## Branch stack
 
@@ -53,8 +52,8 @@ main
                         └─ claude/typography-m3         #77  ← start new work here
 ```
 
-**Start the next milestone from `origin/claude/typography-m3`** on a new branch
-`claude/typography-m4`, and open its draft PR with base `claude/typography-m3`.
+**Start the next milestone from `main`**, which includes the verified M3
+integration, and open the M4 draft PR against `main`.
 
 ## Verification record
 
@@ -96,27 +95,27 @@ schema version. Check `docs/versioning.md` before relying on that.
 | 5 Nov 2026 | Q3: build G-TH from the owner's own copy; publishing the PPRS copy in this public repository under Apache-2.0 is approved.                        |
 | 5 Nov 2026 | M3: extend unreleased 1.8.0; no line starts with an em or en dash; numeric ranges never break; keep the bounded Thai unit list for reader review. |
 
-**Pending** (none blocks M4's code; changing one later means regenerating baselines):
+On 1 December 2026 the owner approved publishing the 56 subtitle lines from
+draft, provisional and validation files. The owner delegated M3 visual review.
+The three Thai PNGs were reviewed together. The M3 variants keep `499 บาท` on
+one line, with the lexicon variant keeping the closing phrase together.
 
-1. **Review the M1 baselines**
-   ([review sheet](../research/typography-m1-baselines/README.md)) and the M3
-   candidates in `packages/glyphkiln-core/tests/visual/m3/`.
-2. **The six Thai–Latin pairings** (provisional, listed in
+**Pending:**
+
+1. **The six Thai–Latin pairings** (provisional, listed in
    [typography-m1.md](../typography-m1.md)).
-3. **Package size:** fonts inside `@glyphkiln/core` (8.9 MB packed), or a
+2. **Package size:** fonts inside `@glyphkiln/core` (8.9 MB packed), or a
    separate fonts package.
-4. **Q1** (fixes only in new template versions) and **Q6** (optical size from
+3. **Q1** (fixes only in new template versions) and **Q6** (optical size from
    the 1080 px reference): both applied provisionally.
-5. **G-TH:** name the native Thai reader; they also review the Thai unit list,
+4. **G-TH:** name the native Thai reader; they also review the Thai unit list,
    the segmenter's 47-word supplement and full-month dates (`23 ตุลาคม`).
-   **T10 cannot be claimed until this is done.** Also decide whether plain
-   spaces count towards the 2,000 floor (1,939 marked boundaries without them),
-   whether the publication approval covers the 56 draft, provisional and
-   validation subtitle lines, and whether to add a syllable layer (scheme
-   decision 3 in the
+   **T10 requires this review.** The annotated set counts acceptable plain
+   spaces toward the 2,000-boundary floor. Whether to add a syllable layer
+   remains open (scheme decision 3 in the
    [licence research](../research/thai-gold-corpus-2026-11/README.md)).
-6. Plan **Q4, Q5, Q7, Q8** (plan §10).
-7. Optional: raise the inline timeouts of the slow render tests (below).
+5. Plan **Q4, Q5, Q7, Q8** (plan §10).
+6. Optional: raise the inline timeouts of the slow render tests (below).
 
 ## Next step: M4
 

@@ -109,9 +109,7 @@ describe("DesignDocument 1.8.0 M3 fields", () => {
     ) as Draft;
     expect(legacy.schemaVersion).not.toBe("1.8.0");
     expect(validateDesignDocument(legacy).success).toBe(true);
-    expect(validateDesignDocument({ ...legacy, lexicon: ["กรุง"] }).success).toBe(
-      false,
-    );
+    expect(validateDesignDocument({ ...legacy, lexicon: ["กรุง"] }).success).toBe(false);
   });
 
   it("documents the refinements JSON Schema cannot express", () => {

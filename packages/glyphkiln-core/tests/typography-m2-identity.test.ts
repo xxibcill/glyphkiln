@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -29,14 +30,6 @@ const EXPECTED_IDENTITY = {
 };
 
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
-const SKIPPED = new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "coverage",
-  ".next",
-  ".turbo",
-]);
 
 type Manifest = {
   manifestVersion: string;
@@ -45,37 +38,39 @@ type Manifest = {
   typographyPolicy?: { m1?: { shaper?: unknown } };
 };
 
-/** Every committed JSON file that is a render manifest, by repository path. */
+/**
+ * Every committed JSON file that is a render manifest, by repository path.
+ * The candidates come from `git ls-files`, so untracked render output and
+ * nested worktrees (such as `.claude/worktrees/*`) are never counted.
+ */
 function committedManifests(): Map<string, { manifest: Manifest; text: string }> {
   const found = new Map<string, { manifest: Manifest; text: string }>();
-  const walk = (directory: string): void => {
-    for (const name of readdirSync(directory).sort()) {
-      if (SKIPPED.has(name)) continue;
-      const path = join(directory, name);
-      if (statSync(path).isDirectory()) {
-        walk(path);
-        continue;
-      }
-      if (!name.endsWith(".json")) continue;
-      const text = readFileSync(path, "utf8");
-      if (!text.includes('"manifestVersion"')) continue;
-      let value: unknown;
-      try {
-        value = JSON.parse(text);
-      } catch {
-        continue;
-      }
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        "manifestVersion" in value &&
-        "renderer" in value
-      ) {
-        found.set(relative(REPOSITORY, path), { manifest: value as Manifest, text });
-      }
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.json"], {
+    cwd: REPOSITORY,
+    encoding: "utf8",
+    maxBuffer: 64 * 1_048_576,
+  })
+    .split("\0")
+    .filter((path) => path !== "")
+    .sort();
+  for (const path of tracked) {
+    const text = readFileSync(join(REPOSITORY, path), "utf8");
+    if (!text.includes('"manifestVersion"')) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      continue;
     }
-  };
-  walk(REPOSITORY);
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "manifestVersion" in value &&
+      "renderer" in value
+    ) {
+      found.set(path, { manifest: value as Manifest, text });
+    }
+  }
   return found;
 }
 
@@ -95,10 +90,10 @@ describe("M2 shaper identity", () => {
     const wasmPath = require.resolve("harfbuzzjs/dist/harfbuzz.wasm");
     const wasm = readFileSync(wasmPath);
     expect(sha256(wasm)).toBe(EXPECTED_IDENTITY.wasmSha256);
-    const manifest = JSON.parse(
+    const packageJson = JSON.parse(
       readFileSync(join(dirname(dirname(wasmPath)), "package.json"), "utf8"),
     ) as { version: string };
-    expect(manifest.version).toBe(HARFBUZZJS_VERSION);
+    expect(packageJson.version).toBe(HARFBUZZJS_VERSION);
     const hb = await import("harfbuzzjs");
     expect(hb.versionString()).toBe(HARFBUZZ_VERSION);
     expect((await loadHarfBuzzShaper()).id).toBe(EXPECTED_IDENTITY.id);
@@ -129,7 +124,7 @@ describe("M2 shaper identity", () => {
         expect(text, path).not.toMatch(/harfbuzz/i);
       }
     }
-    // The M1 visual baselines (18 Scene 1.1.0 and 9 template renders) and the
+    // The M1 visual baselines (27 Scene 1.1.0 and 9 template renders) and the
     // 6 M3 candidates, which set text with the same M1 engine.
     expect(
       m1.every(
@@ -137,7 +132,7 @@ describe("M2 shaper identity", () => {
           path.includes("tests/visual/m1/") || path.includes("tests/visual/m3/"),
       ),
     ).toBe(true);
-    expect(m1.filter((path) => path.includes("tests/visual/m1/"))).toHaveLength(27);
+    expect(m1.filter((path) => path.includes("tests/visual/m1/"))).toHaveLength(36);
     expect(m1.filter((path) => path.includes("tests/visual/m3/"))).toHaveLength(6);
     expect([...templates].sort()).toEqual([
       "image-led-campaign@1.3.0",

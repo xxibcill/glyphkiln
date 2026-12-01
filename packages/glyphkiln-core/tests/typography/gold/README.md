@@ -19,18 +19,18 @@ a space, so the floor is met only if spaces count. Whether they do is an owner
 decision, to settle before T10 is claimed. Without them, the set needs 61
 more marked boundaries.
 
-| Source                              | Lines | Notes                                                                                             |
-| ----------------------------------- | ----: | ------------------------------------------------------------------------------------------------- |
+| Source                         | Lines | Notes                                                                                             |
+| ------------------------------ | ----: | ------------------------------------------------------------------------------------------------- |
 | PPRS (เพื่อนไร่เพื่อนสวน) post copy |    98 | Captions and alt text: 66 from `content-weeks/`, 24 from `videos/*/caption`, 8 from `posts/`      |
-| PPRS video subtitles                |   176 | Short lines from `videos/**/*.srt` (172) and `reel-system/validation/` (4); many end mid-sentence |
-| Repository fixtures                 |    24 | Brief A and B fixed copy, C-EDGE and C-PROBE Thai lines (plan probes)                             |
-| Written for coverage                |    20 | Prices, `%`, `฿`, units, dates, ranges, ฯ, quotes; the source copy has few                        |
+| PPRS video subtitles           |   176 | Short lines from `videos/**/*.srt` (172) and `reel-system/validation/` (4); many end mid-sentence |
+| Repository fixtures            |    24 | Brief A and B fixed copy, C-EDGE and C-PROBE Thai lines (plan probes)                             |
+| Written for coverage           |    20 | Prices, `%`, `฿`, units, dates, ranges, ฯ, quotes; the source copy has few                        |
 
 Each line's `source` is its path in the PPRS workspace. Some PPRS lines may never
 have been published: 56 subtitle lines come from files named as drafts (39),
 provisional (13) or validation (4). The owner approved publishing the PPRS copy
-here under Apache-2.0 on 5 November 2026; confirm that this covers those 56
-lines, or remove them before the set is accepted.
+here under Apache-2.0 on 5 November 2026 and expressly included those 56 lines
+on 1 December 2026.
 
 Links, affiliate IDs, hashtags and duplicates were left out.
 
@@ -38,13 +38,13 @@ Links, affiliate IDs, hashtags and duplicates were left out.
 
 Each line keeps the exact `text` and a `gold` annotation of the same text:
 
-| Marker    | Meaning                                                                           |
-| --------- | --------------------------------------------------------------------------------- |
-| `/`       | A line break is acceptable here                                                   |
-| `\|`      | A line break is preferred here (reserved; the draft marks none)                   |
-| space     | A space where a line break is acceptable                                          |
+| Marker    | Meaning                                                                          |
+| --------- | -------------------------------------------------------------------------------- |
+| `/`       | A line break is acceptable here                                                  |
+| `\|`      | A line break is preferred here (reserved; the draft marks none)                  |
+| space     | A space where a line break is acceptable                                         |
 | `_`       | A space where a line break is **not** acceptable (`499_บาท`, `ค่อย_ๆ`, `31_ต.ค.`) |
-| no marker | No line break is acceptable between the two characters                            |
+| no marker | No line break is acceptable between the two characters                           |
 
 Dates are glued only where the month is abbreviated (`31_ต.ค.`). Whether a full
 month name may break from its day (`23 ตุลาคม`) is left to the native reader.

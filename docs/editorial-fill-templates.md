@@ -15,11 +15,15 @@ Shared rules:
 - **Copy field:** the procedural decoration's quiet region, inset by 8% of its
   shorter side and clipped to the safe area; without procedural decoration, the
   safe area.
-- **Fill and centering:** display type is fitted to the field, and the content
-  block is centered vertically so leftover space becomes even margins.
+- **Fill:** display type is fitted to the field. The quote block (mark,
+  quotation and attribution) is centered vertically so leftover space becomes
+  even margins. The statistic block is anchored instead: the headline sits at
+  the top of the field, the trend at the bottom, and the value grows into the
+  space between with its label directly below it.
 - **No isolated final word:** display type steps down one pixel at a time, to at
   most 80% of its first fitted size, until the fitted copy has no
-  `ORPHAN_LINE`. If none is found, the first fit is kept and the warning remains.
+  `ORPHAN_LINE`. If none is found, or the layer pins its own `fontSize` so the
+  size cannot shrink, the first fit is kept and the warning remains.
 - **Accent once:** the accent is used on one element. If it does not reach 3:1
   (quotation mark) or 4.5:1 (value) on the ground, the brand primary is tried,
   then the text color.
@@ -32,8 +36,9 @@ drafts, and saved `1.1.0` documents render byte-identically. Visual baselines:
 `tests/visual/baselines/quote-card-typographic.png` and
 `statistic-card-hero.png`.
 
-Known limits: the quotation mark uses the headline font's `“` glyph, so its
-shape follows that typeface; the statistic template cannot detect when the
+Known limits: the quotation mark is outlined from the quotation's own face
+(its family and weight), so its shape follows that typeface and it adds no
+font beyond the ones the manifest records; a face without `“` draws no mark; the statistic template cannot detect when the
 headline, label, and trend repeat each other, which remains an authoring
 judgment. Before/after Kilnform proofs are in
 [Deliverables/benchmarks/p1-craft-2026-10](../Deliverables/benchmarks/p1-craft-2026-10/README.md).

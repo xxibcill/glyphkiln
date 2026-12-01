@@ -1514,6 +1514,7 @@ class AppWorkflowImplementation implements AppWorkflow {
           id: designId,
           name: `${command.name.slice(0, 65)} · ${canvasKey}`,
         });
+        const documentHash = hashCanonical(construction.document);
         await state.insertDesignRevision({
           ...ownership,
           id: revisionId,
@@ -1521,7 +1522,7 @@ class AppWorkflowImplementation implements AppWorkflow {
           revisionNumber: 1,
           brandSnapshotId: brand.id,
           document: construction.document,
-          canonicalHash: hashCanonical(construction.document),
+          canonicalHash: documentHash,
           resourceReferences: admitted.resourceReferences,
         });
         if (
@@ -1550,6 +1551,15 @@ class AppWorkflowImplementation implements AppWorkflow {
           directionSeed: seeds.directionSeed,
           canvasSeed: seeds.canvasSeed,
           ordinal,
+        });
+        await this.#audit(state, {
+          workspaceId: command.workspaceId,
+          actorUserId: context.session.user.id,
+          action: "design.created",
+          targetType: "design",
+          targetId: designId,
+          metadata: { revisionId, documentHash },
+          createdAt: now,
         });
       }
       await this.#audit(state, {
@@ -1833,6 +1843,7 @@ class AppWorkflowImplementation implements AppWorkflow {
       const derivedSeed = deriveStoredCampaignCanvasSeed(campaign, direction, {
         canvasKey: command.canvasKey,
         templateId: revision.document.template.id,
+        templateVersion: revision.document.template.version,
         format: revision.document.format,
         compositionVariantId: command.compositionVariantId,
       });
@@ -2528,6 +2539,7 @@ class AppWorkflowImplementation implements AppWorkflow {
     if (direction === undefined) throw resourceNotFound();
     const baselineCanvas = direction.canvases.at(0);
     if (baselineCanvas === undefined) {
+      if (query.approvedOnly === true) throw noApprovedCampaignProofs();
       throw invalidCampaignCanvas(
         "Attach at least one exact saved revision before building a campaign handoff.",
       );
@@ -2649,7 +2661,7 @@ class AppWorkflowImplementation implements AppWorkflow {
       );
     }
     if (query.approvedOnly === true && approvedCanvasCount === 0)
-      throw invalidCampaignCanvas("No approved proofs are available for download.");
+      throw noApprovedCampaignProofs();
     addCampaignHandoffSequenceFiles(archive, {
       campaignPrefix,
       directionKey: direction.directionKey,
@@ -4003,14 +4015,19 @@ function deriveStoredCampaignCanvasSeed(
   scope: {
     canvasKey: string;
     templateId: TemplateId;
+    templateVersion?: string;
     format: FormatId;
     compositionVariantId: CampaignCompositionVariantId;
   },
 ): Omit<CampaignCanvasSeedProjection, "kind"> {
   const family = CAMPAIGN_FAMILY_REGISTRY[campaign.familyId];
+  // Members are ordered newest first. An exact version keeps seeds stable for
+  // revisions authored against an earlier member of the same family.
   const member = family.members.find(
     (candidate) =>
       candidate.template.id === scope.templateId &&
+      (scope.templateVersion === undefined ||
+        candidate.template.version === scope.templateVersion) &&
       candidate.formats.some((format) => format === scope.format),
   );
   if (member === undefined) throw invalidCampaignCanvas();
@@ -4070,6 +4087,15 @@ function invalidCampaignCanvas(
     "INVALID_CAMPAIGN_CANVAS",
     "Campaign canvas needs attention",
     detail,
+  );
+}
+
+function noApprovedCampaignProofs(): WorkflowFault {
+  return fault(
+    422,
+    "CAMPAIGN_NO_APPROVED_PROOFS",
+    "No approved proofs",
+    "No approved proofs are available for download.",
   );
 }
 

@@ -80,8 +80,7 @@ export const M3_VISUAL_CASES: readonly Case[] = [
   },
   {
     name: "thai-quote-m3-lexicon",
-    document: () =>
-      Promise.resolve(thaiQuote("1.5.0", { lexicon: ["เพื่อนไร่เพื่อนสวน"] })),
+    document: () => Promise.resolve(thaiQuote("1.5.0", { lexicon: ["เพื่อนไร่เพื่อนสวน"] })),
     deliveryWidths: [PHONE_WIDTH],
   },
   {
