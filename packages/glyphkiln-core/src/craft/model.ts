@@ -1,8 +1,9 @@
 import type { Bounds, Dimensions } from "../domain/types.js";
 import type { FontRegistry } from "../fonts/index.js";
-import type { SceneKernel, SceneKernelElement } from "../renderer/scene.js";
+import type { SceneClip, SceneKernel, SceneKernelElement } from "../renderer/scene.js";
 import {
   IDENTITY,
+  intersectBounds,
   matrixScale,
   multiply,
   normalizeHexColor,
@@ -39,7 +40,43 @@ export type CraftElement = {
   stroke: string | null;
   opacity: number;
   text?: CraftTextFacts;
+  /**
+   * Images only: canvas-space region where the image is actually painted
+   * (placed image within its box and clip), or null when it cannot be mapped
+   * axis-aligned. `bounds` keeps the full placement box.
+   */
+  visibleBounds?: Bounds | null;
 };
+
+/**
+ * Source pixels of a placed image and where they land on the canvas, so
+ * rendered pixels can be compared with the asset at the same positions.
+ */
+export type CraftImageSource = {
+  elementId: string;
+  source: CraftRaster;
+  /** Canvas-space rectangle covered by the whole (unclipped) source image. */
+  placed: Bounds;
+  /** Canvas-space region where the image is visible. */
+  visible: Bounds;
+  /**
+   * Whether a negative scale mirrors the source along each canvas axis, so
+   * canvas positions map to the source from the opposite edge.
+   */
+  mirrored?: { x: boolean; y: boolean };
+  /**
+   * The image's own rounded clip in canvas space, when it has a radius:
+   * pixels in the cut-away corners show what lies behind the image.
+   */
+  rounded?: { bounds: Bounds; radiusX: number; radiusY: number };
+};
+
+/**
+ * Group clips around an element, in canvas space: the intersection of their
+ * bounding boxes (null when nothing survives) and whether every clip is an
+ * axis-aligned rectangle without rounded corners, so the box is exact.
+ */
+type GroupClip = { bounds: Bounds | null; rectangular: boolean };
 
 export type CraftModel = {
   canvas: Dimensions;
@@ -49,7 +86,12 @@ export type CraftModel = {
   accentColors: string[];
   /** Brand marks to review, with the same canvas rendered without them. */
   marks: { elementIds: string[]; background: CraftRaster | null };
+  /** Decoded image sources for the product-color check; absent means none. */
+  images?: CraftImageSource[];
 };
+
+/** Decodes an image href to straight RGBA pixels, or null when it cannot. */
+export type CraftImageDecoder = (href: string) => CraftRaster | null;
 
 /** Typical lowercase x-height ratio used only when a face cannot report one. */
 const FALLBACK_X_HEIGHT_RATIO = 0.5;
@@ -61,14 +103,17 @@ export function buildCraftModel(input: {
   accentColors: readonly string[];
   markIds?: readonly string[];
   markBackground?: CraftRaster | null;
+  decodeImage?: CraftImageDecoder;
 }): CraftModel {
   const elements: CraftElement[] = [];
+  const images: CraftImageSource[] = [];
   const metrics = new Map<string, number>();
   const visit = (
     element: SceneKernelElement,
     matrix: Matrix,
     opacity: number,
     decoration: boolean,
+    clip: GroupClip | undefined,
   ): void => {
     const elementOpacity = opacity * (element.opacity ?? 1);
     // Only procedural texture is excluded. Accessibility "decoration" roles
@@ -79,8 +124,12 @@ export function buildCraftModel(input: {
         (current, transform) => multiply(current, transformMatrix(transform)),
         matrix,
       );
+      const childClip =
+        element.clip === undefined
+          ? clip
+          : addGroupClip(clip, element.clip, childMatrix);
       for (const child of element.elements) {
-        visit(child, childMatrix, elementOpacity, isDecoration);
+        visit(child, childMatrix, elementOpacity, isDecoration, childClip);
       }
       return;
     }
@@ -110,9 +159,33 @@ export function buildCraftModel(input: {
         lineCount: element.lines.length,
       };
     }
+    if (element.type === "image") {
+      const source = input.decodeImage?.(element.href) ?? null;
+      const placement = imagePlacement(element, matrix, source, clip);
+      record.visibleBounds = placement?.visible ?? null;
+      // Only rectangular group clips are mapped exactly; under a circle,
+      // path, or rounded group clip the image is not color-reviewed.
+      if (
+        source !== null &&
+        placement !== null &&
+        placement.placed !== null &&
+        (clip === undefined || clip.rectangular)
+      ) {
+        images.push({
+          elementId: element.id,
+          source,
+          placed: placement.placed,
+          visible: placement.visible,
+          mirrored: placement.mirrored,
+          ...(placement.rounded === undefined ? {} : { rounded: placement.rounded }),
+        });
+      }
+    }
     elements.push(record);
   };
-  for (const element of input.scene.elements) visit(element, IDENTITY, 1, false);
+  for (const element of input.scene.elements) {
+    visit(element, IDENTITY, 1, false, undefined);
+  }
   const accentColors = [
     ...new Set(
       input.accentColors
@@ -129,6 +202,117 @@ export function buildCraftModel(input: {
       elementIds: [...(input.markIds ?? [])],
       background: input.markBackground ?? null,
     },
+    images,
+  };
+}
+
+/**
+ * Where an image is painted, following the SVG serializer: the source is
+ * fitted into its box (xMidYMid meet for "contain", slice for "cover"), clipped
+ * to the box for "cover" and to `clipBounds` when present. Only axis-aligned
+ * transforms can be mapped; rotated images return null. Without decoded
+ * source dimensions the visible region is the box and clip intersection.
+ */
+function imagePlacement(
+  element: Extract<SceneKernelElement, { type: "image" }>,
+  matrix: Matrix,
+  source: CraftRaster | null,
+  clip: GroupClip | undefined,
+): {
+  placed: Bounds | null;
+  visible: Bounds;
+  mirrored: { x: boolean; y: boolean };
+  rounded?: { bounds: Bounds; radiusX: number; radiusY: number };
+} | null {
+  const [a, , , d] = matrix;
+  if (!axisAligned(matrix)) return null;
+  const box = {
+    x: element.x,
+    y: element.y,
+    width: element.width,
+    height: element.height,
+  };
+  let placed: Bounds | null = null;
+  let visible: Bounds | null = box;
+  if (source !== null && source.width > 0 && source.height > 0) {
+    const scale =
+      element.fit === "cover"
+        ? Math.max(box.width / source.width, box.height / source.height)
+        : Math.min(box.width / source.width, box.height / source.height);
+    const width = source.width * scale;
+    const height = source.height * scale;
+    placed = {
+      x: box.x + (box.width - width) / 2,
+      y: box.y + (box.height - height) / 2,
+      width,
+      height,
+    };
+    visible = intersectBounds(box, placed);
+  }
+  if (visible !== null && element.clipBounds !== undefined) {
+    visible = intersectBounds(visible, element.clipBounds);
+  }
+  if (visible === null) return null;
+  let canvasVisible: Bounds | null = transformBounds(visible, matrix);
+  if (clip !== undefined) {
+    canvasVisible =
+      clip.bounds === null ? null : intersectBounds(canvasVisible, clip.bounds);
+  }
+  if (canvasVisible === null) return null;
+  // The serializer clips to `clipBounds ?? box` with rx = clipRadius, which
+  // SVG limits to half of each side.
+  const radius = element.clipRadius ?? 0;
+  const clipRect = element.clipBounds ?? box;
+  const rounded =
+    radius > 0
+      ? {
+          bounds: transformBounds(clipRect, matrix),
+          radiusX: Math.min(radius, clipRect.width / 2) * Math.abs(a),
+          radiusY: Math.min(radius, clipRect.height / 2) * Math.abs(d),
+        }
+      : undefined;
+  return {
+    placed: placed === null ? null : transformBounds(placed, matrix),
+    visible: canvasVisible,
+    mirrored: { x: a < 0, y: d < 0 },
+    ...(rounded === undefined ? {} : { rounded }),
+  };
+}
+
+function axisAligned(matrix: Matrix): boolean {
+  return Math.abs(matrix[1]) <= 1e-9 && Math.abs(matrix[2]) <= 1e-9;
+}
+
+function addGroupClip(
+  outer: GroupClip | undefined,
+  clip: SceneClip,
+  matrix: Matrix,
+): GroupClip {
+  const local =
+    clip.type === "rect"
+      ? { x: clip.x, y: clip.y, width: clip.width, height: clip.height }
+      : clip.type === "circle"
+        ? {
+            x: clip.cx - clip.radius,
+            y: clip.cy - clip.radius,
+            width: clip.radius * 2,
+            height: clip.radius * 2,
+          }
+        : pathDataBounds(clip.data);
+  const canvas = local === null ? null : transformBounds(local, matrix);
+  const bounds =
+    outer === undefined
+      ? canvas
+      : outer.bounds === null || canvas === null
+        ? null
+        : intersectBounds(outer.bounds, canvas);
+  return {
+    bounds,
+    rectangular:
+      (outer?.rectangular ?? true) &&
+      clip.type === "rect" &&
+      (clip.radius ?? 0) <= 0 &&
+      axisAligned(matrix),
   };
 }
 

@@ -316,8 +316,10 @@ export type { IsolatedRenderOptions } from "./isolation/index.js";
 
 export {
   CRAFT_FINDING_CODES,
+  CRAFT_FORMAT_SET_DEFAULTS,
   CRAFT_REVIEW_DEFAULTS,
   CRAFT_REVIEW_POLICY_VERSION,
+  reviewFormatSet,
   reviewGraphicCraft,
 } from "./craft/index.js";
 export type {
@@ -325,6 +327,15 @@ export type {
   CraftEmptyBand,
   CraftFinding,
   CraftFindingCode,
+  CraftFormatPairMetric,
+  CraftFormatSetEntry,
+  CraftFormatSetFinding,
+  CraftFormatSetReview,
+  CraftFormatSetThresholds,
+  CraftImageColorMetric,
+  CraftImageMetric,
+  CraftLayoutElement,
+  CraftLayoutRole,
   CraftMarkMetric,
   CraftReview,
   CraftReviewOptions,

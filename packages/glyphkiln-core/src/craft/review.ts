@@ -6,11 +6,12 @@ import {
   type ResolvedFont,
 } from "../domain/types.js";
 import type { FontRegistry } from "../fonts/index.js";
+import { decodeRgba } from "../assets/image-contrast.js";
 import { rasterizeSvg } from "../renderer/png.js";
 import type { SceneKernel, SceneKernelElement } from "../renderer/scene.js";
-import { renderSceneToSvg } from "../renderer/svg.js";
+import { EMBEDDED_IMAGE_HREF, renderSceneToSvg } from "../renderer/svg.js";
 import { analyzeCraft, type CraftReview } from "./analyze.js";
-import { buildCraftModel, type CraftRaster } from "./model.js";
+import { buildCraftModel, type CraftImageDecoder, type CraftRaster } from "./model.js";
 import type { CraftReviewThresholds } from "./policy.js";
 
 export type CraftReviewOptions = {
@@ -70,8 +71,41 @@ export async function reviewSceneKernelCraft(
     accentColors,
     markIds,
     markBackground,
+    decodeImage: createCraftImageDecoder(),
   });
   return analyzeCraft(model, thresholds);
+}
+
+/**
+ * Decodes the embedded PNG or JPEG data URIs the serializer accepts. Repeated
+ * hrefs decode once; anything else, or a decode failure, yields null so the
+ * image is simply not color-reviewed.
+ */
+export function createCraftImageDecoder(): CraftImageDecoder {
+  const cache = new Map<string, CraftRaster | null>();
+  return (href) => {
+    const cached = cache.get(href);
+    if (cached !== undefined) return cached;
+    const match = EMBEDDED_IMAGE_HREF.exec(href);
+    let raster: CraftRaster | null = null;
+    if (match !== null) {
+      try {
+        const decoded = decodeRgba(
+          Buffer.from(match[2]!, "base64"),
+          match[1] as "image/png" | "image/jpeg",
+        );
+        raster = {
+          width: decoded.width,
+          height: decoded.height,
+          data: new Uint8Array(decoded.data),
+        };
+      } catch {
+        raster = null;
+      }
+    }
+    cache.set(href, raster);
+    return raster;
+  };
 }
 
 function collectElementIds(elements: readonly SceneKernelElement[]): Set<string> {

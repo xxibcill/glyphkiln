@@ -1,7 +1,7 @@
 [
   {
     "displayWidth": 360,
-    "policyVersion": "1.1.0",
+    "policyVersion": "1.2.0",
     "minimumXHeight": 5.5,
     "findings": [],
     "text": [
@@ -13,7 +13,7 @@
   },
   {
     "displayWidth": 400,
-    "policyVersion": "1.1.0",
+    "policyVersion": "1.2.0",
     "minimumXHeight": 5.5,
     "findings": [],
     "text": [

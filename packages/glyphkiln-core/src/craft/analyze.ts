@@ -1,5 +1,13 @@
 import { GlyphkilnError, type Bounds, type Dimensions } from "../domain/types.js";
-import { normalizeHexColor, parseHexColor } from "./geometry.js";
+import { reviewImageColors, type CraftImageMetric } from "./color.js";
+import {
+  clipBounds,
+  containsPoint,
+  normalizeHexColor,
+  parseHexColor,
+  round,
+} from "./geometry.js";
+import { describeLayout, type CraftLayoutElement } from "./layout.js";
 import type { CraftElement, CraftModel, CraftRaster } from "./model.js";
 import {
   CRAFT_BACKGROUND_AREA,
@@ -74,7 +82,23 @@ export type CraftReview = {
       elementIds: string[];
     };
     marks: CraftMarkMetric[];
+    /** Dominant source colors of each photograph, rendered versus source. */
+    images: CraftImageMetric[];
+    /** Normalized text, image, and mark layout in reading order. */
+    layout: CraftLayoutElement[];
   };
+};
+
+/**
+ * Upper limits of thresholds that are shares or OKLab lightness: a chroma
+ * retention above 1 would flag every photograph, and a lightness drop of 1
+ * or more could never be reached.
+ */
+const THRESHOLD_LIMITS: Partial<
+  Record<keyof CraftReviewThresholds, { max: number; inclusive: boolean }>
+> = {
+  imageChromaRetention: { max: 1, inclusive: true },
+  imageLightnessDrop: { max: 1, inclusive: false },
 };
 
 export function resolveCraftThresholds(input: unknown = {}): CraftReviewThresholds {
@@ -107,6 +131,17 @@ export function resolveCraftThresholds(input: unknown = {}): CraftReviewThreshol
         { threshold: key },
       );
     }
+    const limit = THRESHOLD_LIMITS[key];
+    if (
+      limit !== undefined &&
+      (limit.inclusive ? value > limit.max : value >= limit.max)
+    ) {
+      throw new GlyphkilnError(
+        `Craft threshold "${key}" must be ${limit.inclusive ? "at most" : "below"} ${limit.max}.`,
+        "INVALID_CRAFT_REVIEW_OPTIONS",
+        { threshold: key, maximum: limit.max },
+      );
+    }
     thresholds[key] = value;
   }
   return thresholds;
@@ -129,14 +164,54 @@ export function analyzeCraft(
   const canvasEmptyBand = reviewCanvasSpace(model, content, thresholds, findings);
   const accent = reviewAccent(model, content, thresholds, findings);
   const marks = reviewMarks(model, thresholds, findings);
+  const images = reviewProductColor(model, thresholds, findings);
+  const layout = describeLayout(model);
 
   return {
     policyVersion: CRAFT_REVIEW_POLICY_VERSION,
     thresholds,
     canvas: { ...model.canvas },
     findings,
-    metrics: { text, dominance, containers, canvasEmptyBand, accent, marks },
+    metrics: {
+      text,
+      dominance,
+      containers,
+      canvasEmptyBand,
+      accent,
+      marks,
+      images,
+      layout,
+    },
   };
+}
+
+function reviewProductColor(
+  model: CraftModel,
+  thresholds: CraftReviewThresholds,
+  findings: CraftFinding[],
+): CraftImageMetric[] {
+  const results = reviewImageColors(model, thresholds);
+  for (const { metric, dimmed } of results) {
+    if (dimmed.length === 0) continue;
+    const worst = [...dimmed].sort(
+      (left, right) =>
+        left.chromaRetention - right.chromaRetention ||
+        left.lightnessChange - right.lightnessChange,
+    )[0]!;
+    findings.push({
+      code: "CRAFT_PRODUCT_COLOR_DIMMED",
+      severity: "advisory",
+      message: `Image "${metric.elementId}" loses its own color in the render: ${dimmed.length} of ${metric.colors.length} dominant colors are dimmed (hue ${worst.hueRange[0]}–${worst.hueRange[1]}° keeps ${Math.round(worst.chromaRetention * 100)}% of its chroma, lightness ${worst.lightnessChange >= 0 ? "+" : ""}${round(worst.lightnessChange, 3)}); protect the product: put contrast treatment only behind the copy, move the copy to a quiet area, or lighten the treatment.`,
+      elementId: metric.elementId,
+      details: {
+        dimmedColors: dimmed,
+        sampleCount: metric.sampleCount,
+        imageChromaRetention: thresholds.imageChromaRetention,
+        imageLightnessDrop: thresholds.imageLightnessDrop,
+      },
+    });
+  }
+  return results.map((result) => result.metric);
 }
 
 function reviewTextSize(
@@ -440,7 +515,8 @@ function reviewAccent(
   let accentPixels = 0;
   for (let y = 0; y < raster.height; y += 1) {
     for (let x = 0; x < raster.width; x += 1) {
-      if (photographs.some((bounds) => contains(bounds, x + 0.5, y + 0.5))) continue;
+      if (photographs.some((bounds) => containsPoint(bounds, x + 0.5, y + 0.5)))
+        continue;
       counted += 1;
       if (accents.some((accent) => pixelMatches(raster, x, y, accent)))
         accentPixels += 1;
@@ -626,29 +702,6 @@ function pixelMatches(
     Math.abs(raster.data[offset + 2]! - color[2]) <= CRAFT_PIXEL_TOLERANCE &&
     raster.data[offset + 3]! >= 250
   );
-}
-
-function contains(bounds: Bounds, x: number, y: number): boolean {
-  return (
-    x >= bounds.x &&
-    x <= bounds.x + bounds.width &&
-    y >= bounds.y &&
-    y <= bounds.y + bounds.height
-  );
-}
-
-function clipBounds(bounds: Bounds, width: number, height: number): Bounds | null {
-  const x = Math.max(0, bounds.x);
-  const y = Math.max(0, bounds.y);
-  const right = Math.min(width, bounds.x + bounds.width);
-  const bottom = Math.min(height, bounds.y + bounds.height);
-  if (right <= x || bottom <= y) return null;
-  return { x, y, width: right - x, height: bottom - y };
-}
-
-function round(value: number, digits = 4): number {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
 }
 
 function roundBounds(bounds: Bounds): Bounds {
