@@ -243,7 +243,10 @@ export const quoteCardRolesTemplate: TemplateDefinition = {
       x: inner.x,
       bottom: top + markBand - Math.min(markBand * 0.18, quoteFit.fontSize * 0.2),
       inkHeight: Math.min(markBand * 0.72, quoteFit.fontSize * 0.62),
-      ...resolveTypesetFace(context, quote, quoteOptions),
+      // The M1 version pins the brand headline mark in its visual references.
+      ...(context.typography === "m1"
+        ? { family: context.document.brand.typography.headlineFamily, weight: 700 }
+        : resolveTypesetFace(context, quote, quoteOptions)),
       // Accent once: an accent emphasis phrase takes the accent from the mark.
       color: hasAccentEmphasis(quote)
         ? roles.text

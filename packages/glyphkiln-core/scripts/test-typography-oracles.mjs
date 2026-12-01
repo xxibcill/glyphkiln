@@ -57,7 +57,7 @@ assert.match(harfbuzz.id, /^harfbuzzjs@1\.6\.4\/harfbuzz@\d+\.\d+\.\d+$/u);
 const manifest = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
-assert.equal(HARFBUZZJS_VERSION, manifest.devDependencies.harfbuzzjs);
+assert.equal(HARFBUZZJS_VERSION, manifest.dependencies.harfbuzzjs);
 const { inter, thai } = loadFontBytes();
 const thaiFace = harfbuzz.loadFace(thai);
 const names = (face, text, script) =>
