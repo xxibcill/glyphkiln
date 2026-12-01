@@ -179,11 +179,7 @@ export function familySpecimen(family: Family): SceneDocument {
   const font = { family: family.family, weight: family.weight, style };
   const label = style === "italic" ? `${family.family} Italic` : family.family;
   const lines = family.thai
-    ? [
-        "ให้ชัด AI",
-        "วางแผน AI Pilot 499 บาท",
-        "น้ำ ก่ำ ปู่ ญี่ปุ่น ฝั่ง ฟ้า — Office 2026",
-      ]
+    ? ["ให้ชัด AI", "วางแผน AI Pilot 499 บาท", "น้ำ ก่ำ ปู่ ญี่ปุ่น ฝั่ง ฟ้า — Office 2026"]
     : ["Glyphkiln", "Light should give a room", "Office AVAWAY 0123456789 — 499 €"];
   return {
     schemaVersion: "1.1.0",

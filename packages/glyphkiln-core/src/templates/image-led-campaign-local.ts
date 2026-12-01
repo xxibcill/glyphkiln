@@ -10,13 +10,10 @@ import {
 } from "../assets/image-policy.js";
 import type { Bounds, QualityIssue } from "../domain/types.js";
 import type { PathElement, RectElement, TextElement } from "../renderer/scene.js";
-import type {
-  BrandTypographyRole,
-  ImageTreatmentId,
-  LocalImageTreatmentId,
-} from "../schema/index.js";
+import type { ImageTreatmentId, LocalImageTreatmentId } from "../schema/index.js";
 import type { AccentShape } from "./accent-budget.js";
 import { IMAGE_LED_CAMPAIGN_TEMPLATE_CONTRACT } from "./image-led-campaign-contract.js";
+import { typographyRoles } from "./image-led-campaign.js";
 import {
   addAsset,
   addFocalImage,
@@ -33,7 +30,8 @@ import {
   typesetWithoutOrphan,
   type TypesetOptions,
 } from "./typeset.js";
-import type { TemplateDefinition, TemplateRenderContext } from "./types.js";
+import { matchedEmphasisSpans } from "../typography/rich-text.js";
+import type { TemplateDefinition } from "./types.js";
 
 /**
  * image-led-campaign@1.2.0: full-bleed photograph with copy set beside the
@@ -58,7 +56,10 @@ export const imageLedCampaignLocalTemplate: TemplateDefinition = {
   supportedLayers: IMAGE_LED_CAMPAIGN_TEMPLATE_CONTRACT.supportedLayers,
   supportedFormats: IMAGE_LED_CAMPAIGN_TEMPLATE_CONTRACT.supportedFormats,
   requiredAssetFits: IMAGE_LED_CAMPAIGN_TEMPLATE_CONTRACT.requiredAssetFits,
+  minimumSchemaVersion: "1.7.0",
   capabilities: {
+    colorRoles: true,
+    decorationJob: true,
     textEmphasis: ["headline", "subtitle"],
     openTypeFeatures: ["headline", "subtitle", "eyebrow", "cta"],
     localImageTreatments: true,
@@ -274,6 +275,7 @@ export const imageLedCampaignLocalTemplate: TemplateDefinition = {
       );
     }
 
+    const scrimLayers: RectElement[] = [];
     if (treatment === "local-dark-scrim" || treatment === "local-light-scrim") {
       // The copy stack and a distant CTA get separate scrims, so the area
       // between them is not darkened.
@@ -298,48 +300,43 @@ export const imageLedCampaignLocalTemplate: TemplateDefinition = {
         ),
       );
       canvas.scene.elements.splice(imageIndex, 0, ...scrim);
+      scrimLayers.push(...scrim);
     }
-    for (const text of texts) {
-      addCompositedContrast(canvas, raster, focal.crop, treatment, text);
-    }
-    for (const run of emphasis) {
-      addCompositedContrast(canvas, raster, focal.crop, treatment, {
-        id: run.id,
-        fill: run.fill,
-        bounds: run.glyphRun!.bounds,
-      });
-    }
+    // Demote over-budget accent runs first, so contrast is measured (and
+    // recorded as evidence) for the colors that are actually drawn.
     enforceAccentBudget(
       canvas,
       roles,
       accentShapes,
       emphasis.filter((element) => element.fill === roles.accent),
     );
+    for (const text of texts) {
+      addCompositedContrast(canvas, raster, focal.crop, treatment, text, scrimLayers);
+    }
+    for (const run of emphasis) {
+      addCompositedContrast(
+        canvas,
+        raster,
+        focal.crop,
+        treatment,
+        {
+          id: run.id,
+          fill: run.fill,
+          bounds: run.glyphRun!.bounds,
+        },
+        scrimLayers,
+      );
+    }
     return finishTemplate(canvas);
   },
 };
 
+/** Whether an accent emphasis phrase actually matches the layer text. */
 function hasAccentEmphasis(layer: TextLayer | undefined): boolean {
   if (layer === undefined || !("emphasis" in layer)) return false;
-  return (layer.emphasis ?? []).some(
+  return matchedEmphasisSpans(layer.text, layer.emphasis ?? []).some(
     (span) => span.style === "accent" || span.style === "strong-accent",
   );
-}
-
-function typographyRoles(context: TemplateRenderContext): {
-  display: BrandTypographyRole | undefined;
-  body: BrandTypographyRole | undefined;
-  label: BrandTypographyRole | undefined;
-} {
-  const typography = context.document.brand.typography;
-  if (!("roles" in typography) || typography.roles === undefined) {
-    return { display: undefined, body: undefined, label: undefined };
-  }
-  return {
-    display: typography.roles.display,
-    body: typography.roles.body,
-    label: typography.roles.label,
-  };
 }
 
 /** The subject region mapped from source-image space onto the canvas. */
@@ -537,6 +534,51 @@ export function localScrim(
   return layers;
 }
 
+/**
+ * Opacity the stacked scrim layers composite to at a canvas point: each layer
+ * that covers the point (inside its rounded rectangle and outside its subject
+ * exclusion) contributes its own opacity. Inside the subject this is 0, so
+ * copy over the product is checked against the untreated photograph.
+ */
+export function localScrimOpacityAt(
+  layers: readonly RectElement[],
+  x: number,
+  y: number,
+): number {
+  let transmitted = 1;
+  for (const layer of layers) {
+    if (!insideRoundedRect(layer, x, y)) continue;
+    const excluded = layer.exclusion?.bounds;
+    if (
+      excluded !== undefined &&
+      x >= excluded.x &&
+      x < excluded.x + excluded.width &&
+      y >= excluded.y &&
+      y < excluded.y + excluded.height
+    ) {
+      continue;
+    }
+    transmitted *= 1 - (layer.opacity ?? 1);
+  }
+  return 1 - transmitted;
+}
+
+function insideRoundedRect(rect: RectElement, x: number, y: number): boolean {
+  if (
+    x < rect.x ||
+    x >= rect.x + rect.width ||
+    y < rect.y ||
+    y >= rect.y + rect.height
+  ) {
+    return false;
+  }
+  const radius = Math.min(rect.radius ?? 0, rect.width / 2, rect.height / 2);
+  if (radius <= 0) return true;
+  const cornerX = Math.min(Math.max(x, rect.x + radius), rect.x + rect.width - radius);
+  const cornerY = Math.min(Math.max(y, rect.y + radius), rect.y + rect.height - radius);
+  return (x - cornerX) ** 2 + (y - cornerY) ** 2 <= radius ** 2;
+}
+
 /** Gap between two rectangles along the axis that separates them (0 if they touch). */
 function separation(a: Bounds, b: Bounds): number {
   const dx = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width), 0);
@@ -582,6 +624,7 @@ function addCompositedContrast(
   crop: ReturnType<typeof addFocalImage>["crop"],
   treatment: ImageTreatmentId,
   text: { id: string; fill: string; bounds: Bounds },
+  scrimLayers: readonly RectElement[],
 ): void {
   const evidence = inspectImageTextContrast({
     layerId: text.id,
@@ -591,6 +634,12 @@ function addCompositedContrast(
     foreground: text.fill,
     sceneBackground: canvas.backgroundColor,
     treatment,
+    ...(scrimLayers.length === 0
+      ? {}
+      : {
+          treatmentOpacityAt: (x: number, y: number) =>
+            localScrimOpacityAt(scrimLayers, x, y),
+        }),
   });
   canvas.evidence.contrast.push(evidence);
   if (evidence.minimumRatio >= evidence.minimumRequired) return;

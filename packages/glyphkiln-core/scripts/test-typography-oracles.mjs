@@ -1,6 +1,7 @@
 // Self-tests for the development-only typography oracles (plan M0). Offline:
 // every input is vendored and hash-checked.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { fontkitShaper } from "../dist/fonts/shaper.js";
 import { loadFontBytes } from "./typography/harness.mjs";
@@ -9,6 +10,9 @@ import {
   createHarfBuzzShaper,
   createScriptItemizer,
   engineBreakOpportunities,
+  harfBuzzLanguage,
+  harfBuzzScript,
+  HARFBUZZJS_VERSION,
   normalizeOutline,
   parseLineBreakTest,
   readInstancerReference,
@@ -22,6 +26,10 @@ assert.deepEqual(parseLineBreakTest("× 0041 × 0020 ÷ 0042 ÷\t#  A SP B\n# co
 ]);
 assert.deepEqual(engineBreakOpportunities("Run 100 km"), [4, 8]);
 assert.deepEqual(engineBreakOpportunities("กรุงเทพมหานคร"), [8, 11]);
+// The real segmenter trims: no opportunity before the first unit, and
+// collapsed whitespace still maps back to source positions.
+assert.deepEqual(engineBreakOpportunities(" A\u00a0\u00a0B"), [4]);
+assert.deepEqual(engineBreakOpportunities("😀 B"), [2]);
 
 // Script itemizer over Unicode 17 Scripts.txt.
 const itemize = createScriptItemizer();
@@ -46,6 +54,10 @@ assert.deepEqual(
 // HarfBuzz behind the Shaper interface.
 const harfbuzz = await createHarfBuzzShaper();
 assert.match(harfbuzz.id, /^harfbuzzjs@1\.6\.4\/harfbuzz@\d+\.\d+\.\d+$/u);
+const manifest = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
+assert.equal(HARFBUZZJS_VERSION, manifest.dependencies.harfbuzzjs);
 const { inter, thai } = loadFontBytes();
 const thaiFace = harfbuzz.loadFace(thai);
 const names = (face, text, script) =>
@@ -60,6 +72,20 @@ assert.deepEqual(
   "HarfBuzz reorders nikhahit before the tone mark",
 );
 assert.throws(() => harfbuzz.shape(thaiFace, { text: "a", direction: "rtl" }));
+// OpenType tags are converted, never passed through as look-alike strings.
+assert.equal(harfBuzzScript("thai"), "Thai");
+assert.equal(harfBuzzScript("latn"), "Latn");
+assert.equal(harfBuzzScript("DFLT"), "Zyyy");
+assert.equal(harfBuzzLanguage("THA "), "th");
+assert.throws(() => harfBuzzScript("dev2"), /ISO 15924/u);
+assert.throws(() => harfBuzzLanguage("XYZ"), /BCP 47/u);
+assert.deepEqual(
+  names(thaiFace, "AI ที่", "thai"),
+  harfbuzz
+    .shape(thaiFace, { text: "AI ที่", script: "thai", language: "THA" })
+    .glyphs.map((glyph) => harfbuzz.glyphOutline(thaiFace, glyph.id).name),
+);
+assert.ok(names(thaiFace, "AI ที่", "thai").includes("uni0E48.small"));
 assert.throws(() => harfbuzz.shape({ shaper: "other" }, { text: "a" }));
 const interFace = harfbuzz.loadFace(inter);
 assert.deepEqual(

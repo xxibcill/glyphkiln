@@ -78,8 +78,10 @@ type ContentFieldName =
   | "trend"
   | "leftLabel"
   | "rightLabel"
+  | "problemLabel"
   | "problemTitle"
   | "problem"
+  | "solutionLabel"
   | "solutionTitle"
   | "solution";
 
@@ -699,6 +701,12 @@ const baseAuthoringTemplateRegistry = {
           "Use a concrete problem and a supported solution without invented outcomes.",
         fields: [
           {
+            name: "problemLabel",
+            required: false,
+            minimumCharacters: 1,
+            maximumCharacters: 40,
+          },
+          {
             name: "problemTitle",
             required: true,
             minimumCharacters: 1,
@@ -709,6 +717,12 @@ const baseAuthoringTemplateRegistry = {
             required: true,
             minimumCharacters: 1,
             maximumCharacters: 180,
+          },
+          {
+            name: "solutionLabel",
+            required: false,
+            minimumCharacters: 1,
+            maximumCharacters: 40,
           },
           {
             name: "solutionTitle",

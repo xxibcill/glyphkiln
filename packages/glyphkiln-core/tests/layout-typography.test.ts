@@ -81,11 +81,7 @@ describe("typography", () => {
       fixedWidthRegistry,
     );
 
-    expect(wrapped.lines).toEqual([
-      "วันที่บิลโรงพยาบาลปิด",
-      "รายจ่ายบางก้อน",
-      "ยังเดินต่อ",
-    ]);
+    expect(wrapped.lines).toEqual(["วันที่บิลโรงพยาบาลปิด", "รายจ่ายบางก้อน", "ยังเดินต่อ"]);
     expect(wrapped.lines).not.toContain("เดิ");
     expect(wrapped.lines).not.toContain("น");
     expect(wrapped.brokeLongWord).toBe(false);

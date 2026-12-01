@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { PNG } from "pngjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DESIGN_DOCUMENT_RUNTIME_REFINEMENTS,
+  createRenderFingerprintPayload,
   FontRegistry,
   GlyphkilnError,
   getDesignDocumentJsonSchema,
@@ -20,7 +22,11 @@ import { prepareGraphicScene, renderSceneToSvg } from "../src/renderer/index.js"
 import type { TemplateCanvas } from "../src/templates/shared.js";
 import { enforceAccentBudget } from "../src/templates/typeset.js";
 import { accentCoverage, pathEdges } from "../src/templates/accent-budget.js";
-import { copyRegion, localScrim } from "../src/templates/image-led-campaign-local.js";
+import {
+  copyRegion,
+  localScrim,
+  localScrimOpacityAt,
+} from "../src/templates/image-led-campaign-local.js";
 import {
   requestedOpenTypeFeatures,
   resolveOpenTypeFeatures,
@@ -94,6 +100,38 @@ function svgText(result: Awaited<ReturnType<typeof render>>): string {
   return new TextDecoder().decode(result.outputs[0]!.bytes);
 }
 
+describe("B2 quotation typography", () => {
+  it("outlines the decorative mark in the declared face used for the quote", async () => {
+    const document = await baseline("quote-card-roles");
+    layer(document, "headline")["fontWeight"] = 400;
+    document.fonts = document.fonts.filter((font) => font.weight !== 700);
+    const outline = vi.spyOn(FontRegistry.prototype, "setLines");
+    try {
+      const result = await render(document);
+      expect(svgText(result)).toContain('id="quote-mark"');
+      const markCalls = outline.mock.calls.filter(([input]) => input.lines[0] === "“");
+      expect(markCalls.length).toBeGreaterThan(0);
+      for (const [input] of markCalls) expect(input.weight).toBe(400);
+    } finally {
+      outline.mockRestore();
+    }
+  });
+
+  it("renders a quote whose font size is pinned when fitting finds an orphan", async () => {
+    const document = await baseline("quote-card-roles");
+    const quote = layer(document, "headline");
+    quote["text"] =
+      "Good design is as little design as possible, and then a little more.";
+    quote["fontSize"] = 96;
+    delete quote.emphasis;
+    const result = await render(document);
+    expect(result.qualityIssues.map((issue) => issue.code)).toContain("ORPHAN_LINE");
+    expect(
+      result.evidence.text.find((entry) => entry.layerId === "quote")?.fontSize,
+    ).toBe(96);
+  });
+});
+
 describe("DesignDocument 1.7.0 schema", () => {
   it("accepts every B2 field and rejects each one in schema 1.6.0", async () => {
     const quote = await baseline("quote-card-roles");
@@ -148,6 +186,48 @@ describe("DesignDocument 1.7.0 schema", () => {
       { phrase: "Good   systems", style: "strong" },
     ];
     expect(validateDesignDocument(document).success).toBe(true);
+    // Validation uses the renderer's matcher: a phrase inside a word, or one
+    // that overlaps an earlier match, can never be drawn and is rejected.
+    layer(document, "headline").emphasis = [{ phrase: "peat", style: "accent" }];
+    const insideWord = validateDesignDocument(document);
+    expect(insideWord.success).toBe(false);
+    if (!insideWord.success) {
+      expect(insideWord.problems[0]?.path).toBe("layers[2].emphasis[0].phrase");
+    }
+    layer(document, "headline").emphasis = [
+      { phrase: "the right thing", style: "accent" },
+      { phrase: "thing repeatable", style: "muted" },
+    ];
+    const overlapping = validateDesignDocument(document);
+    expect(overlapping.success).toBe(false);
+    if (!overlapping.success) {
+      expect(overlapping.problems.map((problem) => problem.path)).toEqual([
+        "layers[2].emphasis[1].phrase",
+      ]);
+    }
+  });
+
+  it("warns when a validated phrase is not drawn and keys accents to matched phrases", async () => {
+    const document = await baseline("quote-card-roles");
+    // Bypass validation the way a caller holding a parsed document could.
+    const validated = validateDesignDocument(document);
+    if (!validated.success) throw new Error("invalid baseline");
+    const headline = validated.data.layers.find(
+      (candidate) => candidate.type === "headline",
+    ) as unknown as LooseLayer;
+    headline.emphasis = [{ phrase: "peat", style: "accent" }];
+    const assets = await loadExampleAssets(document);
+    const { templateResult } = prepareGraphicScene(validated.data, { assets });
+    const issues = templateResult.qualityIssues.map((issue) => issue.code);
+    expect(issues).toContain("TEXT_EMPHASIS_PHRASE_UNMATCHED");
+    // With no matched accent phrase, the hanging mark keeps the accent.
+    const mark = templateResult.scene.elements.find(
+      (element) => element.id === "quote-mark",
+    ) as { fill?: string } | undefined;
+    expect(mark?.fill).toBeDefined();
+    expect(mark?.fill).not.toBe(
+      validated.data.brand.themes[validated.data.mode].mutedText,
+    );
   });
 
   it("bounds color roles, the accent budget, and the subject region", async () => {
@@ -178,6 +258,10 @@ describe("explicit template capabilities", () => {
       issues.filter((issue) => issue.code === "TEMPLATE_FEATURE_UNSUPPORTED"),
     ).toEqual([
       expect.objectContaining({
+        layerId: "contours",
+        details: expect.objectContaining({ feature: "job" }) as unknown,
+      }),
+      expect.objectContaining({
         layerId: "quote",
         details: expect.objectContaining({ feature: "emphasis" }) as unknown,
       }),
@@ -199,6 +283,69 @@ describe("explicit template capabilities", () => {
         "emphasis",
       ]);
     }
+  });
+
+  it("rejects brand color roles on versions that ignore them", async () => {
+    const statistic = await baseline("statistic-card-roles");
+    expect("colorRoles" in statistic.brand).toBe(true);
+    statistic.template.version = "1.2.0";
+    for (const candidate of statistic.layers as LooseLayer[]) {
+      delete candidate.emphasis;
+      delete candidate.openType;
+      delete candidate["job"];
+    }
+    const issues = await blockedIssues(statistic);
+    expect(
+      issues
+        .filter((issue) => issue.code === "TEMPLATE_FEATURE_UNSUPPORTED")
+        .map((issue) => issue.details?.["feature"]),
+    ).toEqual(["colorRoles"]);
+  });
+
+  it("requires DesignDocument 1.7.0 for the versions built on it", async () => {
+    const quote = await baseline("quote-card-roles");
+    quote.schemaVersion = "1.6.0";
+    for (const candidate of quote.layers as LooseLayer[]) {
+      delete candidate.emphasis;
+      delete candidate.openType;
+      delete candidate["job"];
+    }
+    expect(validateDesignDocument(quote).success).toBe(true);
+    await expect(render(quote)).rejects.toMatchObject({
+      code: "TEMPLATE_SCHEMA_VERSION_UNSUPPORTED",
+    });
+  });
+});
+
+describe("B2 policy versions in the fingerprint", () => {
+  it("hashes the policies a B2 template pins and leaves other payloads unchanged", async () => {
+    const campaign = await baseline("image-led-campaign-local-square");
+    const input = {
+      outputFormat: "png" as const,
+      assetHashes: [],
+      fontHashes: [],
+      proceduralAlgorithmVersions: {},
+    };
+    expect(
+      createRenderFingerprintPayload({ ...input, document: campaign }),
+    ).toMatchObject({
+      templatePolicies: {
+        emphasis: "emphasis-runs@1.0.0",
+        openType: "opentype-settings@1.0.0",
+        sizeSetting: "size-setting@1.0.0",
+        colorRoles: "color-roles@1.0.0",
+        accentCoverage: "accent-coverage-grid@1.0.0",
+        localImageTreatment: "local-copy-scrim-v1",
+      },
+    });
+    const quote = await baseline("quote-card-roles");
+    expect(
+      createRenderFingerprintPayload({ ...input, document: quote }),
+    ).not.toHaveProperty("templatePolicies.localImageTreatment");
+    quote.template.version = "1.2.0";
+    expect(
+      createRenderFingerprintPayload({ ...input, document: quote }),
+    ).not.toHaveProperty("templatePolicies");
   });
 });
 
@@ -350,6 +497,39 @@ describe("rich-text emphasis", () => {
     ]);
   });
 
+  it("finds word edges in every spaced script and keeps marks with their letters", () => {
+    const accent = (phrase: string) => [{ phrase, style: "accent" as const }];
+    // Arabic: a whole word matches, the same letters inside a word do not.
+    expect(splitEmphasisRuns("في العالم", accent("العالم"))).toEqual([
+      { text: "في " },
+      { text: "العالم", style: "accent" },
+    ]);
+    expect(splitEmphasisRuns("بالعالم", accent("عالم"))).toEqual([{ text: "بالعالم" }]);
+    // Hebrew and Devanagari are spaced scripts too.
+    expect(splitEmphasisRuns("שלום עולם", accent("לום"))).toEqual([
+      { text: "שלום עולם" },
+    ]);
+    expect(splitEmphasisRuns("नमस्ते दुनिया", accent("दुनिया"))).toEqual([
+      { text: "नमस्ते " },
+      { text: "दुनिया", style: "accent" },
+    ]);
+    // A decomposed letter is never split from its combining mark.
+    const decomposed = "cafe\u0301 noir";
+    expect(splitEmphasisRuns(decomposed, accent("cafe"))).toEqual([
+      { text: decomposed },
+    ]);
+    expect(splitEmphasisRuns(decomposed, accent("cafe\u0301"))).toEqual([
+      { text: "cafe\u0301", style: "accent" },
+      { text: " noir" },
+    ]);
+    // Scripts without spaces match anywhere, astral Han included.
+    expect(splitEmphasisRuns("東京𠀋都", accent("𠀋"))).toEqual([
+      { text: "東京" },
+      { text: "𠀋", style: "accent" },
+      { text: "都" },
+    ]);
+  });
+
   it("chooses closed faces from the base weight", () => {
     expect(emphasisFace("strong", 400)).toEqual({ weight: 700, style: "normal" });
     expect(emphasisFace("strong-accent", 800)).toEqual({
@@ -435,6 +615,77 @@ describe("rich-text emphasis", () => {
     expect((await blockedIssues(document)).map((issue) => issue.code)).toContain(
       "TEXT_EMPHASIS_FACE_UNAVAILABLE",
     );
+  });
+});
+
+describe("emphasis face checks", () => {
+  it("checks glyph coverage and OpenType features in each emphasis face", async () => {
+    const document = await baseline("quote-card-roles");
+    const quote = layer(document, "headline");
+    quote["text"] =
+      "Good systems make the right thing repeatable → without making the result feel repetitive.";
+    quote.emphasis = [{ phrase: "repeatable →", style: "strong" }];
+    quote.openType = { caseSensitiveForms: true };
+    // Noto Sans Thai has Latin letters but no arrow and no "case" feature;
+    // registered as the 900 face of a test family it stands in for an
+    // incomplete bold face. (Inter is not used: its faces alias every weight.)
+    quote["fontFamily"] = "Probe";
+    const inter = new Uint8Array(
+      await readFile(resolve("assets/fonts/Inter-Variable.ttf")),
+    );
+    const noto = new Uint8Array(
+      await readFile(resolve("fixtures/scene-thai/font/NotoSansThai.ttf")),
+    );
+    const hash = (bytes: Uint8Array) =>
+      createHash("sha256").update(bytes).digest("hex");
+    const probe = [
+      { family: "Probe", weight: 700, style: "normal" as const, bytes: inter },
+      { family: "Probe", weight: 900, style: "normal" as const, bytes: noto },
+    ].map((font) => ({ ...font, sha256: hash(font.bytes) }));
+    document.fonts.push(
+      ...probe.map((font) => ({
+        family: font.family,
+        weight: font.weight,
+        style: font.style,
+        sha256: font.sha256,
+      })),
+    );
+    const validated = validateDesignDocument(document);
+    if (!validated.success) throw new Error("invalid document");
+    const assets = await loadExampleAssets(document);
+    let issues: QualityIssue[] = [];
+    try {
+      prepareGraphicScene(validated.data, { assets, fonts: probe });
+    } catch (error) {
+      if (!(error instanceof GlyphkilnError)) throw error;
+      issues = (error.details?.["issues"] ?? []) as QualityIssue[];
+    }
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: "MISSING_GLYPH",
+        layerId: "quote",
+        details: expect.objectContaining({
+          fontWeight: 900,
+          codePoints: ["U+2192"],
+        }) as unknown,
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: "OPENTYPE_FEATURE_UNAVAILABLE",
+        details: expect.objectContaining({ weight: 900, tag: "case" }) as unknown,
+      }),
+    );
+    // The base face covers the arrow and has "case": no base-face reports.
+    expect(
+      issues.filter(
+        (issue) =>
+          (issue.code === "MISSING_GLYPH" ||
+            issue.code === "OPENTYPE_FEATURE_UNAVAILABLE") &&
+          issue.details?.["weight"] !== 900 &&
+          issue.details?.["fontWeight"] !== 900,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -690,6 +941,87 @@ describe("local image darkening", () => {
     expect(result.qualityIssues.map((issue) => issue.code)).toContain(
       "COPY_OVER_SUBJECT",
     );
+  });
+
+  it("checks contrast against the scrim actually drawn, not inside the subject", async () => {
+    const scrim = localScrim(
+      "scrim",
+      "local-dark-scrim",
+      { x: 100, y: 100, width: 300, height: 200 },
+      { x: 600, y: 100, width: 300, height: 600 },
+      { x: 0, y: 0, width: 1080, height: 1080 },
+      1,
+    );
+    expect(localScrimOpacityAt(scrim, 250, 200)).toBeCloseTo(0.6, 3);
+    expect(localScrimOpacityAt(scrim, 700, 300)).toBe(0);
+    expect(localScrimOpacityAt(scrim, 1070, 1070)).toBe(0);
+
+    const document = await baseline("image-led-campaign-local-square");
+    const image = layer(document, "image") as {
+      subjectRegion?: unknown;
+      treatment?: string;
+    };
+    image.subjectRegion = { x: 0, y: 0, width: 1, height: 1 };
+    delete layer(document, "headline").emphasis;
+    layer(document, "subtitle")["text"] =
+      "Sculptural ceramic lighting shaped for rooms.";
+    const local = await blockedIssues(document);
+    image.treatment = "none";
+    const untreated = await blockedIssues(document);
+    const lowContrast = (issues: QualityIssue[]) =>
+      issues
+        .filter((issue) => issue.code === "LOW_TEXT_CONTRAST")
+        .map((issue) => issue.layerId)
+        .sort();
+    // The scrim is masked out of a subject that covers the copy, so the copy
+    // is exactly as legible as on the untreated photograph.
+    expect(lowContrast(local)).toEqual(["cta", "eyebrow", "headline", "subtitle"]);
+    expect(lowContrast(local)).toEqual(lowContrast(untreated));
+  });
+
+  it("measures contrast for emphasis in the color left after the accent budget", async () => {
+    const document = await baseline("image-led-campaign-local-square");
+    const theme = document.brand.themes[document.mode];
+    const roleSet = {
+      ground: theme.background,
+      figure: theme.text,
+      text: theme.mutedText,
+      accent: document.brand.palette.accent,
+      signal: theme.text,
+    };
+    (document.brand as Record<string, unknown>)["colorRoles"] = {
+      light: roleSet,
+      dark: roleSet,
+      accentAreaBudget: 0.01,
+    };
+    // Accent every word so the accent ink (about 3%) exceeds the 1% budget.
+    layer(document, "headline").emphasis = ["Light,", "fired", "into", "form."].map(
+      (phrase) => ({ phrase, style: "accent" }),
+    );
+    const validated = validateDesignDocument(document);
+    if (!validated.success) throw new Error("invalid document");
+    const { templateResult } = prepareGraphicScene(validated.data, {
+      assets: await loadExampleAssets(document),
+    });
+    expect(templateResult.qualityIssues.map((issue) => issue.code)).toContain(
+      "ACCENT_BUDGET_APPLIED",
+    );
+    const drawn = new Map(
+      templateResult.scene.elements
+        .filter((element) => element.id.startsWith("headline-emphasis-"))
+        .map((element) => [element.id, (element as { fill: string }).fill]),
+    );
+    expect(new Set(drawn.values())).toEqual(new Set([roleSet.accent, roleSet.figure]));
+    const evidence = templateResult.evidence.contrast.filter((entry) =>
+      entry.layerId.startsWith("headline-emphasis-"),
+    );
+    expect(evidence).toHaveLength(drawn.size);
+    // Contrast is measured for the color each run is finally drawn in.
+    for (const entry of evidence) {
+      expect(entry.foreground.toUpperCase()).toBe(
+        drawn.get(entry.layerId)!.toUpperCase(),
+      );
+    }
   });
 
   it("keeps the global scrims of earlier versions and renders deterministically", async () => {
