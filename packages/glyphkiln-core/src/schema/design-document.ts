@@ -33,10 +33,10 @@ export const QuietRegionSchema = z
   })
   .strict()
   .refine((region) => region.x + region.width <= 1, {
-    message: "Quiet region must fit horizontally inside the canvas.",
+    error: "Quiet region must fit horizontally inside the canvas.",
   })
   .refine((region) => region.y + region.height <= 1, {
-    message: "Quiet region must fit vertically inside the canvas.",
+    error: "Quiet region must fit vertically inside the canvas.",
   });
 
 const safeAreaSchema = z
@@ -148,17 +148,17 @@ const keepTogetherPhrase = z
   .min(1)
   .max(200)
   .refine((phrase) => phrase.trim() === phrase, {
-    message: "Keep-together phrases must not have leading or trailing whitespace.",
+    error: "Keep-together phrases must not have leading or trailing whitespace.",
   })
   .refine((phrase) => !/[\r\n]/.test(phrase), {
-    message: "Keep-together phrases cannot cross an explicit line break.",
+    error: "Keep-together phrases cannot cross an explicit line break.",
   });
 
 const keepTogetherPhrases = z
   .array(keepTogetherPhrase)
   .max(20)
   .refine((phrases) => new Set(phrases).size === phrases.length, {
-    message: "Keep-together phrases must be unique.",
+    error: "Keep-together phrases must be unique.",
   });
 
 function textLayerFields<T extends string>(type: T) {
