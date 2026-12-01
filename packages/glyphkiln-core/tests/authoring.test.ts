@@ -114,6 +114,9 @@ describe("AI-ready authoring metadata", () => {
       "tiktok-carousel-slide@1.1.0",
       "image-led-campaign@1.1.1",
       "tiktok-carousel-slide@1.1.1",
+      "quote-card@1.3.0",
+      "statistic-card@1.3.0",
+      "image-led-campaign@1.2.0",
     ]);
     expect(Object.keys(AUTHORING_TEMPLATE_REGISTRY)).toEqual(AUTHORING_TEMPLATE_KEYS);
     expect(Object.isFrozen(AUTHORING_TEMPLATE_REGISTRY)).toBe(true);
@@ -151,9 +154,16 @@ describe("AI-ready authoring metadata", () => {
   it("stays aligned with runtime template requirements and formats", () => {
     for (const contract of Object.values(AUTHORING_TEMPLATE_REGISTRY)) {
       const template = getTemplate({
+        schemaVersion: contract.compatibleSchemaVersions.at(-1),
         template: contract.template,
         format: contract.compatibleFormats[0],
       } as DesignDocument);
+      if (template.minimumSchemaVersion !== undefined) {
+        // Metadata never advertises a schema the runtime would refuse.
+        expect(contract.compatibleSchemaVersions[0]).toBe(
+          template.minimumSchemaVersion,
+        );
+      }
       const publishedLayerTypes = [
         ...contract.optionalDecorativeLayers,
         ...contract.contentRoles.map((role) => role.layerType),

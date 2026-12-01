@@ -1,5 +1,8 @@
 import type { AssetRegistry } from "../assets/index.js";
-import type { QualityIssue } from "../domain/types.js";
+import type {
+  QualityIssue,
+  SUPPORTED_DESIGN_DOCUMENT_VERSIONS,
+} from "../domain/types.js";
 import type { FontRegistry } from "../fonts/index.js";
 import type { FormatId } from "../formats/index.js";
 import type { DesignDocument, DesignLayer, TemplateId } from "../schema/index.js";
@@ -22,7 +25,15 @@ export type TemplateRenderResult = {
 export type TemplateDefinition = {
   id: TemplateId;
   version:
-    "1.0.0" | "1.0.1" | "1.0.2" | "1.0.3" | "1.0.4" | "1.1.0" | "1.1.1" | "1.2.0";
+    | "1.0.0"
+    | "1.0.1"
+    | "1.0.2"
+    | "1.0.3"
+    | "1.0.4"
+    | "1.1.0"
+    | "1.1.1"
+    | "1.2.0"
+    | "1.3.0";
   requiredLayers: readonly DesignLayer["type"][];
   supportedLayers: readonly DesignLayer["type"][];
   mutuallyExclusiveLayers?: readonly (readonly DesignLayer["type"][])[];
@@ -31,10 +42,36 @@ export type TemplateDefinition = {
     fit: "contain" | "cover";
   }[];
   supportedFormats: readonly FormatId[];
+  /**
+   * DesignDocument 1.7.0 layer fields this exact version implements. A visible
+   * layer that uses an unlisted field is rejected with
+   * TEMPLATE_FEATURE_UNSUPPORTED instead of being silently ignored.
+   */
+  capabilities?: TemplateCapabilities;
+  /**
+   * Oldest DesignDocument schema this exact version accepts. Versions built on
+   * 1.7.0 fields set it, so an older document cannot select them and silently
+   * lose a field it cannot express (such as a decoration job).
+   */
+  minimumSchemaVersion?: (typeof SUPPORTED_DESIGN_DOCUMENT_VERSIONS)[number];
   constraints: {
     headlineMaximumLines: number;
     safeAreaBehavior: string;
     layout: string;
   };
   render(context: TemplateRenderContext): TemplateRenderResult;
+};
+
+export type TemplateTextLayerType =
+  "headline" | "subtitle" | "eyebrow" | "cta" | "footer" | "attribution";
+
+export type TemplateCapabilities = {
+  textEmphasis?: readonly TemplateTextLayerType[];
+  openTypeFeatures?: readonly TemplateTextLayerType[];
+  localImageTreatments?: boolean;
+  subjectRegion?: boolean;
+  /** Brand `colorRoles` and `accentAreaBudget` drive the composition. */
+  colorRoles?: boolean;
+  /** Procedural decoration `job` decides whether decoration is drawn. */
+  decorationJob?: boolean;
 };
