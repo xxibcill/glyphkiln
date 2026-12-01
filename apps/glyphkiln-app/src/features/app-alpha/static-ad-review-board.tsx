@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { isStaticAdFormat, reviewStaticAdPlacement } from "@glyphkiln/core/browser";
 import type { PreviewSuccess } from "@/features/project-preview/types";
-import type {
-  ApiResult,
-  AppAlphaApi,
-  CampaignBoard,
-  CampaignCanvas,
-  RenderJob,
-  RevisionReview,
+import {
+  MAXIMUM_CAMPAIGN_HANDOFF_BYTES,
+  type ApiResult,
+  type AppAlphaApi,
+  type CampaignBoard,
+  type CampaignCanvas,
+  type CampaignHandoff,
+  type RenderJob,
+  type RevisionReview,
 } from "./api-client";
 import { downloadBytes } from "./campaign-studio-model";
 import { zipCampaignHandoff } from "./static-ad-zip";
@@ -186,24 +188,37 @@ export function StaticAdReviewBoard({
     setBusy(true);
     setError("");
     try {
+      const archives: CampaignHandoff[] = [];
+      let totalBytes = 0;
       for (const direction of board.directions) {
-        if (!alive.current) break;
-        const archive = requireValue(
-          await api.campaignHandoff({
-            workspaceId,
-            campaignId,
-            directionId: direction.id,
-            approvedOnly: true,
-          }),
-        );
-        downloadBytes(
-          zipCampaignHandoff(archive.bytes),
-          "application/zip",
-          archive.filename.replace(/\.gk-handoff\.json$/, "-approved.zip"),
-        );
+        if (!alive.current) return;
+        const result = await api.campaignHandoff({
+          workspaceId,
+          campaignId,
+          directionId: direction.id,
+          approvedOnly: true,
+        });
+        if (!result.ok && result.error.code === "CAMPAIGN_NO_APPROVED_PROOFS") continue;
+        const archive = requireValue(result);
+        totalBytes += archive.bytes.byteLength;
+        if (totalBytes > MAXIMUM_CAMPAIGN_HANDOFF_BYTES)
+          throw new Error(
+            "The approved handoff exceeds 64 MiB. Download fewer ads per campaign.",
+          );
+        archives.push(archive);
       }
-      if (alive.current)
-        setMessage("Downloaded approved artifacts and their placement review reports.");
+      if (!alive.current) return;
+      const first = archives.at(0);
+      if (first === undefined)
+        throw new Error("No approved proofs are available for download.");
+      downloadBytes(
+        zipCampaignHandoff(...archives.map((archive) => archive.bytes)),
+        "application/zip",
+        archives.length === 1
+          ? first.filename.replace(/\.gk-handoff\.json$/, "-approved.zip")
+          : `${campaignId.replace(/[^a-zA-Z0-9_-]/g, "-")}-approved.zip`,
+      );
+      setMessage("Downloaded approved artifacts and their placement review reports.");
     } catch (failure) {
       if (alive.current)
         setError(failure instanceof Error ? failure.message : "Download failed.");

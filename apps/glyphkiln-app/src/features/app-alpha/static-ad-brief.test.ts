@@ -74,6 +74,29 @@ describe("shared static ad brief", () => {
     );
     expect(noOffer[0]?.layers.some((layer) => layer.type === "badge")).toBe(false);
   });
+  it("builds one comparison row per supplied criterion", () => {
+    const [draft] = buildStaticAdCampaignDrafts(
+      {
+        ...brief,
+        comparisonLabel: "Inputs\n\nReview\nExports",
+        leftValue: "Recreated\nManual\nRedrawn",
+        rightValue: "Saved\nTracked\nExact",
+      },
+      ["comparison"],
+      ["instagram-square"],
+      state,
+      catalog,
+    );
+    expect(
+      draft.layers.find((layer) => layer.type === "comparison-table"),
+    ).toMatchObject({
+      rows: [
+        { label: "Inputs", left: "Recreated", right: "Saved" },
+        { label: "Review", left: "Manual", right: "Tracked" },
+        { label: "Exports", left: "Redrawn", right: "Exact" },
+      ],
+    });
+  });
   it("requires evidence and family-specific copy before submitting", () => {
     for (const [family, key] of [
       ["testimonial-evidence", "quote"],
@@ -105,6 +128,23 @@ describe("shared static ad brief", () => {
     expect(() =>
       buildStaticAdCampaignDrafts(brief, [], ["instagram-square"], state, catalog),
     ).toThrow();
+    for (const mismatched of [
+      { comparisonLabel: "Inputs\nReview", leftValue: "Recreated" },
+      {
+        comparisonLabel: "A\nB\nC\nD",
+        leftValue: "1\n2\n3\n4",
+        rightValue: "1\n2\n3\n4",
+      },
+    ])
+      expect(() =>
+        buildStaticAdCampaignDrafts(
+          { ...brief, ...mismatched },
+          ["comparison"],
+          ["instagram-square"],
+          state,
+          catalog,
+        ),
+      ).toThrow("one to three comparison criteria");
     const form = new FormData();
     form.set("headline", "  Good input  ");
     expect(staticAdBriefFromForm(form)).toMatchObject({
@@ -135,11 +175,33 @@ describe("approved ad ZIP", () => {
     expect(view.getUint32(directoryOffset, true)).toBe(0x02014b50);
     expect(zipCampaignHandoff(input)).toEqual(zip);
   });
+  it("keeps same-named files from separate handoffs in one ZIP", () => {
+    const zip = zipCampaignHandoff(archive("ad.png"), archive("ad.png"));
+    const entries = new TextDecoder().decode(zip);
+    expect(entries).toContain("direction-1/ad.png");
+    expect(entries).toContain("direction-2/ad.png");
+    expect(new DataView(zip.buffer).getUint16(zip.length - 12, true)).toBe(2);
+  });
   it("refuses unapproved files and unsafe paths", () => {
     expect(() => zipCampaignHandoff(archive("ad.png", "unapproved"))).toThrow(
       "approved",
     );
     for (const path of ["../ad.png", "/ad.png", "a//b.png", "a\\b.png"])
       expect(() => zipCampaignHandoff(archive(path))).toThrow("path");
+  });
+  it("parses the archive instead of trusting its shape", () => {
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    expect(() => zipCampaignHandoff(new TextEncoder().encode("{"))).toThrow(
+      "not valid JSON",
+    );
+    for (const value of [
+      {},
+      { files: [] },
+      { files: [{ path: "ad.png", base64: "MTIz", approvalStatus: "pending" }] },
+      {
+        files: [{ path: "ad.png", base64: "not base64!", approvalStatus: "approved" }],
+      },
+    ])
+      expect(() => zipCampaignHandoff(encode(value))).toThrow("unexpected shape");
   });
 });

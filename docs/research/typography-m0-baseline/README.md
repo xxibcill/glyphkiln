@@ -108,13 +108,13 @@ Largest glyph x shift between a paint-only styled layout and the unstyled one
 | edge-em-dash        | `Fast` / `—re` / `ally` / `fast`                  | no                     |
 | edge-slash          | `eithe` / `r/or` / `and/` / `or`                  | no                     |
 | edge-url            | `Visit` / `exampl` / `e.com/` / `offer` / `today` | no                     |
-| edge-thai-499-baht  | `ราคาพิเศษ` / `499 บาท`                           | no                     |
-| edge-thai-mai-yamok | `เด็กๆ` / `ชอบ` / `เล่น`                          | no                     |
-| edge-thai-paiyannoi | `กรุงเทพฯ` / `มหาน` / `คร`                        | no                     |
-| edge-thai-percent   | `ลดสูง` / `สุด 25%` / `วันนี้`                    | no                     |
-| edge-thai-quote     | `คำว่า “` / `ดีไซน์” ใน` / `ภาษาไทย`              | no                     |
-| edge-thai-nbsp      | `ราคา` / `499` / `บาท` / `วันนี้`                 | yes                    |
-| edge-thai-zwsp      | `สวัสดี` / `‸ครับ` / `ทุกคน`                      | no                     |
+| edge-thai-499-baht  | `ราคาพิเศษ` / `499 บาท`                            | no                     |
+| edge-thai-mai-yamok | `เด็กๆ` / `ชอบ` / `เล่น`                            | no                     |
+| edge-thai-paiyannoi | `กรุงเทพฯ` / `มหาน` / `คร`                         | no                     |
+| edge-thai-percent   | `ลดสูง` / `สุด 25%` / `วันนี้`                         | no                     |
+| edge-thai-quote     | `คำว่า “` / `ดีไซน์” ใน` / `ภาษาไทย`                 | no                     |
+| edge-thai-nbsp      | `ราคา` / `499` / `บาท` / `วันนี้`                    | yes                    |
+| edge-thai-zwsp      | `สวัสดี` / `‸ครับ` / `ทุกคน`                          | no                     |
 | edge-thai-digits    | `เวลา` / `๙.๐๐–๑๘.๐๐` / `น.`                      | no                     |
 
 ## Probe regressions (C-PROBE, plan §3.1 and Static Ads T04)

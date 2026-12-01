@@ -1,4 +1,4 @@
-import { STATIC_AD_TEMPLATE_IDS } from "@/features/project-preview/static-ad-copy";
+import { STATIC_AD_STARTER_TEMPLATE_IDS } from "@/features/project-preview/static-ad-copy";
 import { createInitialPreviewForm } from "@/features/project-preview/document-builder";
 import { createPreviewCatalog } from "@/lib/project-preview/catalog";
 import { buildManualDraft } from "@/features/app-alpha/manual-state";
@@ -412,7 +412,11 @@ describe("AppWorkflow", () => {
     const catalog = createPreviewCatalog();
     const form = createInitialPreviewForm(catalog);
     const drafts = (
-      ["product-announcement", "benefit-proof", ...STATIC_AD_TEMPLATE_IDS] as const
+      [
+        "product-announcement",
+        "benefit-proof",
+        ...STATIC_AD_STARTER_TEMPLATE_IDS,
+      ] as const
     ).map((templateId) =>
       buildManualDraft(
         {
@@ -450,6 +454,15 @@ describe("AppWorkflow", () => {
     const direction = board.directions[0];
     expect(direction.canvases).toHaveLength(6);
     expect(new Set(direction.canvases.map((canvas) => canvas.canvasSeed)).size).toBe(6);
+    const designAudits = await database.query<{ target_id: string }>(
+      `SELECT target_id FROM audit_events
+       WHERE workspace_id = $1 AND action = 'design.created'
+       ORDER BY target_id`,
+      [workspaceId],
+    );
+    expect(designAudits.map((row) => row.target_id)).toEqual(
+      direction.canvases.map((canvas) => canvas.designId).sort(),
+    );
     for (const canvas of direction.canvases) {
       const revision = expectProjection(
         await workflow.read({
@@ -480,7 +493,7 @@ describe("AppWorkflow", () => {
     expectFailure(
       await workflow.read({ evidence, query: { ...query, approvedOnly: true } }),
       422,
-      "INVALID_CAMPAIGN_CANVAS",
+      "CAMPAIGN_NO_APPROVED_PROOFS",
     );
     const handoff = expectProjection(
       await workflow.read({ evidence, query }),
@@ -665,6 +678,131 @@ describe("AppWorkflow", () => {
     ).toBe(false);
   });
 
+  it("does not disclose foreign brands or assets to static-ad creation and denies revoked editors", async () => {
+    const owner = await bootstrapOwner();
+    const workspaceId = requireWorkspaceId(owner);
+    const evidence = ownerEvidence(owner);
+    const brand = expectReceipt(
+      await workflow.execute({
+        evidence,
+        command: {
+          type: "brand.publish",
+          workspaceId,
+          name: "Brand",
+          snapshot: brandDraft("#A4462A"),
+        },
+      }),
+      "brand-snapshot-published",
+    );
+    const foreignWorkspace = expectReceipt(
+      await workflow.execute({
+        evidence,
+        command: { type: "workspace.create", name: "Foreign static studio" },
+      }),
+      "workspace-created",
+    ).workspace;
+    const foreignBrand = expectReceipt(
+      await workflow.execute({
+        evidence,
+        command: {
+          type: "brand.publish",
+          workspaceId: foreignWorkspace.id,
+          name: "Foreign brand",
+          snapshot: brandDraft("#0D3B9C"),
+        },
+      }),
+      "brand-snapshot-published",
+    );
+    await seedResourceVersion({
+      id: "foreign-static-asset",
+      workspaceId: foreignWorkspace.id,
+      actorUserId: owner.user.id,
+      kind: "raster-asset",
+      contentHash: "a".repeat(64),
+      storageKey: "internal-foreign-static-asset",
+      mediaType: "image/png",
+      byteSize: 68,
+      width: 1,
+      height: 1,
+      originKind: "user-upload",
+      originSourceName: "foreign.png",
+      licenseStatus: "owned",
+    });
+    const catalog = createPreviewCatalog();
+    const form = createInitialPreviewForm(catalog);
+    form.composition.templateId = "product-announcement";
+    const draft = buildManualDraft(form, catalog);
+    const command = {
+      type: "campaign.static-ads.create" as const,
+      workspaceId,
+      brandSnapshotId: brand.snapshotId,
+      name: "Static set",
+      brief: "Shared brief",
+      campaignSeed: "test",
+      drafts: [draft],
+    };
+
+    expectFailure(
+      await workflow.execute({
+        evidence,
+        command: { ...command, brandSnapshotId: foreignBrand.snapshotId },
+      }),
+      404,
+      "RESOURCE_NOT_FOUND",
+    );
+    expectFailure(
+      await workflow.execute({
+        evidence,
+        command: {
+          ...command,
+          drafts: [
+            {
+              ...draft,
+              resources: { assetIds: ["foreign-static-asset"], fontIds: [] },
+            },
+          ],
+        },
+      }),
+      404,
+      "RESOURCE_NOT_FOUND",
+    );
+
+    const editor = await registerMember(
+      owner,
+      workspaceId,
+      "static-editor@example.com",
+      "editor",
+    );
+    expectReceipt(
+      await workflow.execute({
+        evidence,
+        command: {
+          type: "workspace.member.revoke",
+          workspaceId,
+          userId: editor.user.id,
+        },
+      }),
+      "workspace-member-revoked",
+    );
+    const revokedSession = expectSessionGrant(
+      await workflow.execute({
+        evidence: {},
+        command: {
+          type: "session.login",
+          email: editor.user.email,
+          password: "correct horse battery staple",
+        },
+      }),
+    );
+    expectFailure(
+      await workflow.execute({ evidence: ownerEvidence(revokedSession), command }),
+      404,
+      "RESOURCE_NOT_FOUND",
+    );
+    expect(await database.query("SELECT id FROM campaigns")).toEqual([]);
+    expect(await database.query("SELECT id FROM designs")).toEqual([]);
+  });
+
   it("derives campaign canvas seeds only from trusted campaign scope", async () => {
     const owner = await bootstrapOwner();
     const workspaceId = requireWorkspaceId(owner);
@@ -735,6 +873,48 @@ describe("AppWorkflow", () => {
       directionSeed: expected.directionSeed,
       canvasSeed: expected.canvasSeed,
     });
+
+    const legacyQuery = {
+      type: "campaign.canvas.seed" as const,
+      workspaceId,
+      campaignId: campaign.id,
+      directionId: direction.id,
+      canvasKey: "hero-landscape",
+      templateId: "image-led-campaign" as const,
+      templateVersion: "1.0.1",
+      format: "linkedin-landscape" as const,
+      compositionVariantId: "focal-editorial" as const,
+    };
+    const legacy = deriveCampaignSeeds({
+      campaignSeed: campaign.campaignSeed,
+      familyId: campaign.familyId,
+      directionKey: createCampaignDirectionKey(direction.directionKey),
+      canvasKey: createCampaignCanvasKey("hero-landscape"),
+      template: { id: "image-led-campaign", version: "1.0.1" },
+      format: "linkedin-landscape",
+      compositionVariantId: "focal-editorial",
+    });
+    expect(
+      expectProjection(
+        await workflow.read({
+          evidence: { sessionToken: owner.sessionToken },
+          query: legacyQuery,
+        }),
+        "campaign-canvas-seed",
+      ),
+    ).toMatchObject({
+      template: { id: "image-led-campaign", version: "1.0.1" },
+      canvasSeed: legacy.canvasSeed,
+    });
+    expect(legacy.canvasSeed).not.toBe(expected.canvasSeed);
+    expectFailure(
+      await workflow.read({
+        evidence: { sessionToken: owner.sessionToken },
+        query: { ...legacyQuery, templateVersion: "9.9.9" },
+      }),
+      422,
+      "INVALID_CAMPAIGN_CANVAS",
+    );
 
     const foreignCampaign = expectReceipt(
       await workflow.execute({
@@ -3424,7 +3604,7 @@ describe("AppWorkflow", () => {
     ).resolves.toEqual([{ owner_count: 1 }]);
   });
 
-  it.each(STATIC_AD_TEMPLATE_IDS)(
+  it.each(STATIC_AD_STARTER_TEMPLATE_IDS)(
     "persists %s revisions and rejects invalid copy",
     async (templateId) => {
       const owner = await bootstrapOwner();
