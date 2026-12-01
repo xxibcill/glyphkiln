@@ -50,6 +50,16 @@ export const DESIGN_DOCUMENT_RUNTIME_REFINEMENTS = [
     description:
       "A text layer or brand typography role may set at most eight variation axes (schema 1.8.0).",
   },
+  {
+    code: "LEXICON_ENTRY_NFC",
+    path: "$.lexicon[*], $.brand.typography.lexicon[*]",
+    description: "Thai lexicon entries must be in Unicode NFC (schema 1.8.0).",
+  },
+  {
+    code: "UNIQUE_LEXICON_ENTRIES",
+    path: "$.lexicon[*], $.brand.typography.lexicon[*]",
+    description: "Thai lexicon entries must be unique within a lexicon (schema 1.8.0).",
+  },
 ] as const;
 
 export function getDesignDocumentJsonSchema(): object {

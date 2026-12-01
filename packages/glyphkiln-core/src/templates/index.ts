@@ -9,6 +9,7 @@ import {
   SUPPORTED_DESIGN_DOCUMENT_VERSIONS,
   type QualityIssue,
 } from "../domain/types.js";
+import { preferBreakAfterOf } from "../schema/design-document.js";
 import type { DesignDocument, TemplateId } from "../schema/index.js";
 import {
   balancedEditorialCampaignTemplate,
@@ -44,7 +45,12 @@ import {
   quoteCardM1Template,
   statisticCardM1Template,
 } from "./typography-m1.js";
-import type { TemplateDefinition } from "./types.js";
+import {
+  imageLedCampaignM3Template,
+  quoteCardM3Template,
+  statisticCardM3Template,
+} from "./typography-m3.js";
+import { usesM1Engine, type TemplateDefinition } from "./types.js";
 
 export const TEMPLATE_REGISTRY: Readonly<Record<TemplateId, TemplateDefinition>> =
   Object.freeze({
@@ -78,12 +84,14 @@ const TEMPLATE_VERSION_REGISTRY: Readonly<
     statisticCardHeroTemplate,
     statisticCardRolesTemplate,
     statisticCardM1Template,
+    statisticCardM3Template,
   ]),
   "quote-card": Object.freeze([
     quoteCardTemplate,
     quoteCardTypographicTemplate,
     quoteCardRolesTemplate,
     quoteCardM1Template,
+    quoteCardM3Template,
   ]),
   "article-cover": Object.freeze([articleCoverTemplate]),
   "tiktok-carousel-slide": Object.freeze([
@@ -101,6 +109,7 @@ const TEMPLATE_VERSION_REGISTRY: Readonly<
     balancedEditorialCampaignTemplate,
     imageLedCampaignLocalTemplate,
     imageLedCampaignM1Template,
+    imageLedCampaignM3Template,
   ]),
 });
 
@@ -240,7 +249,7 @@ function checkRoleFontModel(
   document: DesignDocument,
   template: TemplateDefinition,
 ): QualityIssue[] {
-  if (template.typography === "m1") return [];
+  if (usesM1Engine(template.typography)) return [];
   const typography = document.brand.typography;
   if (!("roles" in typography) || typography.roles === undefined) return [];
   const issues: QualityIssue[] = [];
@@ -325,6 +334,14 @@ function checkTemplateCapabilities(
     ) {
       if (!(capabilities.fontModel ?? []).some((type) => type === layer.type)) {
         unsupported(layer.id, layer.type, "fontModel");
+      }
+    }
+    if (
+      preferBreakAfterOf("keepTogether" in layer ? layer.keepTogether : undefined)
+        .length > 0
+    ) {
+      if (!(capabilities.preferredBreaks ?? []).some((type) => type === layer.type)) {
+        unsupported(layer.id, layer.type, "preferBreakAfter");
       }
     }
     if ("openType" in layer && layer.openType !== undefined) {
